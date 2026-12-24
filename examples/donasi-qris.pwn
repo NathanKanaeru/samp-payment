@@ -4,9 +4,15 @@
  *
  * Contoh lengkap pemakaian plugin samp-qris untuk donasi server:
  *
- *   /donasi [nominal]  Buat invoice QRIS, tampilkan link QR ke pemain.
+ *   /donasi [nominal]  Buat invoice QRIS, tampilkan QR di layar pemain.
  *   /cekdonasi         Cek status invoice donasi yang sedang pending.
  *   /batalkandonasi    Batalkan invoice donasi yang sedang pending.
+ *
+ * QR digambar langsung di layar pemain sebagai textdraw (include
+ * qris_textdraw.inc), lengkap dengan judul nominal dan hitung mundur;
+ * link gambar QR tetap dikirim lewat chat sebagai cadangan. QR hilang
+ * sendiri begitu invoice dibayar / kedaluwarsa / gagal, hitung mundur
+ * habis, atau pemain keluar.
  *
  * Pemain membayar dengan memindai (scan) QRIS memakai aplikasi bank /
  * e-wallet. Begitu pembayaran terkonfirmasi, OnQRISPaid() dipanggil dan
@@ -16,8 +22,9 @@
  * Cara pakai:
  *   1. Pasang plugin samp-qris dan isi API key provider (Midtrans /
  *      Xendit) di konfigurasi plugin.
- *   2. Compile file ini dengan pawncc, pastikan qris.inc ada di folder
- *      include:  pawncc donasi-qris.pwn -i../pawno/include
+ *   2. Compile file ini dengan pawncc, pastikan qris.inc dan
+ *      qris_textdraw.inc ada di folder include:
+ *      pawncc donasi-qris.pwn -i../pawno/include
  *   3. Muat sebagai filterscript (atau salin isinya ke gamemode).
  *
  * Parsing command dilakukan manual di OnPlayerCommandText, jadi contoh
@@ -26,6 +33,7 @@
 
 #include <open.mp>
 #include <qris>
+#include <qris_textdraw> /* gambar QR di layar; harus sesudah qris.inc */
 
 /* Warna pesan chat. */
 #define COLOR_INFO    0x33CCFFAA
@@ -349,6 +357,9 @@ public OnPlayerCommandText(playerid, cmdtext[])
 
 		if (QRIS_CancelInvoice(invoiceid))
 		{
+			/* Pembatalan manual tidak memicu hook auto-hide, jadi
+			 * turunkan QR textdraw-nya sendiri. */
+			QRIS_HideQRTextDraw(playerid);
 			LupakanInvoice(invoiceid);
 			SendClientMessage(playerid, COLOR_SUKSES,
 				"[QRIS] Invoice donasi dibatalkan, QR-nya sudah tidak bisa dibayar.");
@@ -370,10 +381,11 @@ public OnPlayerCommandText(playerid, cmdtext[])
 
 /*
  * Invoice selesai dibuat (atau gagal dibuat). Di sinilah QR ditampilkan
- * ke pemain: order_id untuk referensi, qr_url adalah link gambar QR
- * yang dibuka lalu di-scan dengan aplikasi bank/e-wallet.
+ * ke pemain: digambar di layar sebagai textdraw (qris_textdraw.inc)
+ * supaya bisa langsung di-scan, order_id untuk referensi, dan qr_url
+ * (link gambar QR) tetap dikirim lewat chat sebagai cadangan.
  * (qr_string adalah payload mentah QRIS kalau kamu mau menggambar QR
- * sendiri, misalnya di dialog/textdraw lewat layanan gambar QR.)
+ * sendiri dengan cara lain.)
  */
 public OnQRISCreated(invoiceid, playerid, success, const order_id[], const qr_string[], const qr_url[])
 {
@@ -406,10 +418,31 @@ public OnQRISCreated(invoiceid, playerid, success, const order_id[], const qr_st
 	format(pesan, sizeof pesan, "[QRIS] Order ID: %s", order_id);
 	SendClientMessage(playerid, COLOR_INFO, pesan);
 
+	/*
+	 * Gambar QR di tengah layar (320, 224), lebar panel 280 unit,
+	 * dengan hitung mundur sesuai masa berlaku invoice. QR hilang
+	 * sendiri saat dibayar/kedaluwarsa/gagal (hook di qris_textdraw.inc)
+	 * atau saat hitung mundur habis. Return 0 berarti QR textdraw
+	 * gagal digambar (mis. versi QR terlalu besar) - pemain tetap bisa
+	 * memakai link di bawah.
+	 */
+	new jumlahTD = QRIS_ShowQRTextDraw(playerid, invoiceid,
+		320.0, 224.0, 280.0, DONASI_EXPIRY_SECONDS);
+	if (jumlahTD > 0)
+	{
+		SendClientMessage(playerid, COLOR_INFO,
+			"[QRIS] Scan QR di layar kamu pakai aplikasi bank/e-wallet.");
+	}
+	else
+	{
+		SendClientMessage(playerid, COLOR_KUNING,
+			"[QRIS] QR di layar gagal ditampilkan, pakai link berikut ini:");
+	}
+
 	if (strlen(qr_url) > 0)
 	{
 		SendClientMessage(playerid, COLOR_INFO,
-			"[QRIS] Buka link berikut, lalu scan QRIS-nya pakai aplikasi bank/e-wallet kamu:");
+			"[QRIS] Cadangan: buka link berikut, lalu scan QRIS-nya pakai aplikasi bank/e-wallet kamu:");
 		/*
 		 * Catatan: chat SA-MP/open.mp memotong pesan di 144 karakter.
 		 * Kalau URL provider kamu lebih panjang, tampilkan lewat dialog

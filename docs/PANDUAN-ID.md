@@ -330,8 +330,11 @@ new invoiceid = QRIS_CreateInvoice(playerid, 10000,
 public OnQRISCreated(invoiceid, playerid, success, const order_id[],
                      const qr_string[], const qr_url[])
 {
-    // Midtrans: qr_url = link gambar QR.
-    // Xendit: qr_string = payload mentah untuk digambar sendiri.
+    // QR digambar in-game sebagai textdraw, pemain scan langsung dari
+    // layar pakai HP kedua / e-wallet (butuh #include <qris_textdraw>
+    // sesudah <qris>). Panel hilang sendiri saat lunas/kedaluwarsa.
+    QRIS_ShowQRTextDraw(playerid, invoiceid, 320.0, 224.0, 280.0, 900);
+    // Tetap kirim qr_url lewat chat sebagai cadangan.
 }
 
 // Pembayaran terkonfirmasi -> beri hadiah DI SINI, sekali saja,
@@ -505,6 +508,16 @@ sendiri — biaya final mengikuti akunmu.
   kedaluwarsa, body simulate) — itu sebabnya Langkah 5 tetap wajib
   untuk provider/jalur yang kamu pakai.
 - **Windows belum teruji live** di server SA-MP/open.mp sungguhan.
+- **QR textdraw in-game: terbukti di simulasi decode, belum scan
+  nyata dari layar pemain.** Desainnya (1 baris QR = 3 salinan glyph
+  offset) dirender setia lalu di-decode ZXing di
+  `tests/qr_render_sim.py`: lolos 800x600–2560x1440 termasuk simulasi
+  foto (blur/noise/rotasi) untuk lebar tinta glyph 0,35–0,60. Bentuk
+  tinta glyph asli di client GTA belum terukur, jadi lakukan satu scan
+  nyata dari layar pemainmu sebelum mengandalkan textdraw saja —
+  URL cadangan di chat jangan dimatikan. Panel minimal ~240 unit,
+  geometri dikompensasi layar 16:9, tampilan dibatasi QR versi 11
+  (61 modul, 187 textdraw dari limit 256/pemain).
 - **Cancel terbukti live (Midtrans); refund belum teruji**; hasil refund
   akhir tergantung provider/issuer seperti di atas.
 - Nominal per invoice Rp1.500–Rp10.000.000.

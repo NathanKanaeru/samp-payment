@@ -61,6 +61,17 @@ Provider research notes: [docs/PROVIDER-RESEARCH.md](docs/PROVIDER-RESEARCH.md).
   (`actions generate-qr-code`) and may supply a raw `qr_string`;
   Xendit supplies the raw EMVCo `qr_string` to render yourself.
   Either may be empty depending on provider, so handle both.
+- **In-game QR textdraw.** The plugin embeds a QR encoder (Nayuki
+  qrcodegen, EC level L) and exposes the module matrix row by row;
+  `pawno/include/qris_textdraw.inc` renders it as player textdraws so
+  the player scans the QR straight off the screen with a second
+  phone/e-wallet instead of typing a URL. One QR row is three offset
+  copies of a glyph row (a single copy renders as vertical stripes and
+  does not decode — see `tests/qr_render_sim.py`, which renders the
+  design faithfully and decodes it with ZXing across resolutions and
+  glyph-ink assumptions). A 245-char payload is QR version 8
+  (49 modules, 151 textdraws); display is capped at version 11
+  (61 modules, 187 textdraws, under the 256 player-textdraw limit).
 - Amounts are whole Indonesian rupiah (IDR), validated to
   `QRIS_MIN_AMOUNT` (1,500) .. `QRIS_MAX_AMOUNT` (10,000,000).
 
@@ -238,6 +249,10 @@ matching the forwards exactly.
 | `QRIS_GetQRUrl(invoiceid, dest[], size = sizeof dest)` | Copy a URL of the QR image, if the provider supplied one. |
 | `QRIS_GetReference(invoiceid, dest[], size = sizeof dest)` | Copy back the reference passed to `QRIS_CreateInvoice`. |
 | `QRIS_IsReady(provider = QRIS_PROVIDER_DEFAULT)` | Non-zero if the provider is configured (API key present) and ready. |
+| `QRIS_GetQRSize(invoiceid)` | QR modules per side for the invoice's `qr_string` (EC-L, smallest version), 0 if unavailable. Excludes the 4-module quiet zone. |
+| `QRIS_GetQRRow(invoiceid, row, dest[], size = sizeof dest)` | Copy one QR row into `dest`: `I` = black module, space = white. Returns characters copied. |
+| `QRIS_TextQRSize(const text[])` | Same as `QRIS_GetQRSize` for arbitrary text. |
+| `QRIS_TextQRRow(const text[], row, dest[], size = sizeof dest)` | Same as `QRIS_GetQRRow` for arbitrary text. |
 
 Constants: `QRIS_MIN_AMOUNT` = 1500, `QRIS_MAX_AMOUNT` = 10000000,
 `QRIS_INVALID_INVOICE` = 0.
@@ -256,6 +271,30 @@ In every callback, `playerid` is the player passed to
 `QRIS_CreateInvoice` — they may have disconnected since, so check
 `IsPlayerConnected()` before messaging or rewarding them, and persist
 rewards by account/reference, not by playerid.
+
+### In-game QR textdraw
+
+Include `qris_textdraw.inc` **after** `qris.inc` and show the QR on
+screen from `OnQRISCreated`:
+
+```pawn
+#include <qris>
+#include <qris_textdraw>
+
+// in OnQRISCreated, on success:
+QRIS_ShowQRTextDraw(playerid, invoiceid, 320.0, 224.0, 280.0, 900);
+```
+
+`x`/`y` are the panel centre on the 640x448 canvas, `size` the panel
+width in canvas units (280 default; keep at least ~240 so modules stay
+large enough to scan from a phone camera), and the last argument is an
+optional countdown in seconds. The panel auto-hides when the invoice is
+paid/expires/fails or the player disconnects; `QRIS_HideQRTextDraw`
+hides it manually and is safe to call repeatedly.
+`QRIS_ShowTextQRTextDraw(playerid, text[], ...)` renders arbitrary
+text the same way. Calibration constants (glyph ink fraction, copy
+offset, 16:9 pitch compensation) are documented `#define`s at the top
+of the include. Keep sending the QR image URL in chat as a fallback.
 
 ### Providers
 
@@ -439,6 +478,19 @@ live provider tests; see
   production.
 - **Windows is not live-tested.** The Win32 build exists, but it has
   not been run on a live SA-MP/open.mp Windows server yet.
+- **QR textdraw scan accuracy is simulation-proven, not yet
+  client-proven.** `tests/qr_render_sim.py` renders the exact textdraw
+  design (3 offset glyph copies per row, 16:9 pitch compensation) and
+  ZXing decodes it back to the exact payload at 800x600 through
+  2560x1440, including a photo simulation (blur, noise, 2° rotation),
+  for glyph ink widths 0.35-0.60 of the character advance. The real
+  font-2 `I` glyph shape in the GTA client was not available to
+  measure, so final calibration (`QRIS_TD_INK_FRACTION` and friends in
+  `qris_textdraw.inc`) still needs one real scan from a player's
+  screen; keep the chat URL fallback enabled until you have done that
+  on your server. The geometry is compensated for 16:9 screens; on
+  4:3 the modules render taller than wide, which decoders tolerate in
+  simulation but is not the design point.
 - **Cancel is live-proven (Midtrans); refund is not tested yet**, and refund success
   ultimately depends on the issuer: windows are short (Xendit QRIS
   refund validity is 7 days with per-issuer exceptions; Midtrans

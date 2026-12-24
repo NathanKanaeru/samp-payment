@@ -33,7 +33,7 @@ field yang di sana ditandai BELUM-TERVERIFIKASI.
 
 ## Bukti saat ini (ringkas)
 
-- Host tests: **52/52 hijau**.
+- Host tests: **74/74 hijau** (52 lama + 22 QR encoder/matriks).
   - Unit: verifikasi signature, status machine, idempotency,
     validasi input, parsing fixture provider.
   - Integration mock gateway: charge → webhook → paid sekali,
@@ -60,6 +60,8 @@ field yang di sana ditandai BELUM-TERVERIFIKASI.
 | Alur penuh charge → webhook → paid | Umum | TERBUKTI-MOCK | Integration mock gateway, paid tepat sekali. Bukan bukti ke provider sungguhan. |
 | Muat plugin di server SA-MP/open.mp Linux sungguhan | Umum | TERBUKTI-LIVE | 24 Des 2026: `qris.so` Linux 32-bit (CI Release) dimuat samp03svr 0.3.DL-R1 native di InstaBox, webhook listener + natives jalan, query server menjawab. open.mp component path belum diuji live. |
 | Muat plugin di server SA-MP/open.mp Windows (`qris.dll`) | Umum | BELUM-UJI-LIVE | Windows belum teruji live sama sekali. |
+| QR encoder EC-L + natives matriks (`QRIS_GetQRSize/GetQRRow/TextQRSize/TextQRRow`) | Umum | TERBUKTI-HOST | 22 host test baru: hash matriks payload EMV 217 char identik encoder independen segno (FNV-1a `0xb07cff1ddc424a8d`), finder pattern, batas row/kosong/over-long, payload 245 char = versi 8/49 modul. |
+| QR textdraw in-game (`qris_textdraw.inc`, 3 salinan glyph/baris) | Umum | TERBUKTI-MOCK | `tests/qr_render_sim.py`: render setia desain + decode ZXing persis payload di 800x600–2560x1440, bersih + simulasi foto (blur/noise/rotasi 2°), lebar tinta glyph 0,35–0,60. Kontrol 1 salinan gagal decode (alasan desain 3x). Scan nyata dari layar client GTA BELUM terbukti; bentuk tinta glyph font 2 belum terukur. |
 | Restart server dengan invoice pending (rekonsiliasi) | Umum | BELUM-UJI-LIVE | State invoice di memori; belum ada uji restart/rekonsiliasi. |
 
 ### Midtrans (Core API QRIS)

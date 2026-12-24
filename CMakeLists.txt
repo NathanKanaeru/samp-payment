@@ -26,6 +26,9 @@ set(QRIS_SOURCES
     src/providers.cpp
     src/webhook_server.cpp
     src/manager.cpp
+    src/qr_matrix.cpp
+    # Vendored Nayuki QR Code generator (MIT, see header in the file).
+    src/qrcodegen.cpp
     libs/sdk/amxplugin.cpp
 )
 

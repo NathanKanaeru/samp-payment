@@ -22,6 +22,7 @@
 #include "http_client.hpp"
 #include "manager.hpp"
 #include "providers.hpp"
+#include "qr_matrix.hpp"
 #include "qris_core.hpp"
 
 static int g_pass = 0, g_fail = 0;
@@ -252,6 +253,88 @@ int main(int argc, char** argv) {
             auto bad = qris::ParseXenditWebhook(body, "nope", "test-callback-token");
             CHECK(!bad.verified, "fixture xendit webhook bad token rejected");
         }
+    }
+
+    // ---- unit: QR module matrix (qr_matrix) ----
+    {
+        // "HELLO WORLD" is alphanumeric-mode, version 1 at ECC L.
+        CHECK(qris::QrMatrixSize("HELLO WORLD") == 21,
+              "qr HELLO WORLD size 21 (v1, ECC L)");
+
+        // Example EMV QRIS payload, 217 chars, alphanumeric charset:
+        // version 7 / 45 modules at ECC L.
+        const std::string payload =
+            "00020101021226670016COM.GO-JEK.WWW01189360091432012345670210"
+            "G1234567890303UME51440014ID.CO.QRIS.WWW0215ID20200123456780303"
+            "UME5204541453033605405100005802ID5914TOKO%20CONTOH%20ABC6007"
+            "JAKARTA61051011062070703A016304ABCD";
+        CHECK(payload.size() == 217, "qr EMV payload is 217 chars");
+        int size = qris::QrMatrixSize(payload);
+        CHECK(size == 45, "qr EMV payload size 45 (v7, ECC L)");
+
+        // Whole-matrix reference hash from an independent encoder:
+        // segno 1.6.6, segno.make(payload, error='l', boost_error=False,
+        // micro=False).matrix (version 7, mask 4, alphanumeric mode).
+        // FNV-1a 64-bit (offset basis 14695981039346656037, prime
+        // 1099511628211) over the matrix in row-major order, one byte
+        // per module: 1 for dark, 0 for light. Any change in segment
+        // mode, ECC level/boosting, mask choice or module placement
+        // changes this hash.
+        uint64_t hash = 14695981039346656037ULL;
+        bool rows_well_formed = true;
+        for (int row = 0; row < size; ++row) {
+            std::string line = qris::QrMatrixRow(payload, row);
+            if (static_cast<int>(line.size()) != size) rows_well_formed = false;
+            for (char c : line) {
+                if (c != 'I' && c != ' ') rows_well_formed = false;
+                hash ^= (c == 'I') ? 1ULL : 0ULL;
+                hash *= 1099511628211ULL;
+            }
+        }
+        CHECK(rows_well_formed, "qr rows are size-long, only 'I'/' '");
+        CHECK(hash == 0xb07cff1ddc424a8dULL,
+              "qr EMV matrix FNV-1a matches segno reference");
+
+        // Finder pattern, top-left corner (plus its light separator):
+        // 7 dark, then the ring, the 3x3 core, and the separator row.
+        CHECK(qris::QrMatrixRow(payload, 0).substr(0, 8) == "IIIIIII ",
+              "qr finder row 0");
+        CHECK(qris::QrMatrixRow(payload, 1).substr(0, 8) == "I     I ",
+              "qr finder row 1");
+        CHECK(qris::QrMatrixRow(payload, 2).substr(0, 8) == "I III I ",
+              "qr finder row 2");
+        CHECK(qris::QrMatrixRow(payload, 6).substr(0, 8) == "IIIIIII ",
+              "qr finder row 6");
+        CHECK(qris::QrMatrixRow(payload, 7).substr(0, 8) == "        ",
+              "qr finder separator row 7");
+        // Top-right and bottom-left finders start/end with 7 dark too.
+        CHECK(qris::QrMatrixRow(payload, 0).substr(size - 7) == "IIIIIII",
+              "qr finder top-right row 0");
+        CHECK(qris::QrMatrixRow(payload, size - 1).substr(0, 7) == "IIIIIII",
+              "qr finder bottom-left last row");
+
+        // Invalid input / row range.
+        CHECK(qris::QrMatrixSize("") == 0, "qr empty text size 0");
+        CHECK(qris::QrMatrixRow("", 0).empty(), "qr empty text row empty");
+        CHECK(qris::QrMatrixRow(payload, -1).empty(), "qr negative row empty");
+        CHECK(qris::QrMatrixRow(payload, size).empty(),
+              "qr row == size empty");
+        CHECK(qris::QrMatrixRow(payload, size + 100).empty(),
+              "qr row beyond size empty");
+        CHECK(qris::QrMatrixSize(std::string(5000, 'a')) == 0,
+              "qr over-long text size 0");
+
+        // 245-char payload (EMV example padded with 'X', still
+        // alphanumeric): version 8 / 49 modules, so a row string is 49
+        // chars - comfortably inside a 255-cell Pawn string.
+        std::string payload245 = payload + std::string(245 - payload.size(), 'X');
+        CHECK(payload245.size() == 245, "qr padded payload is 245 chars");
+        CHECK(qris::QrMatrixSize(payload245) == 49,
+              "qr 245-char payload size 49 (v8, ECC L)");
+        CHECK(qris::QrMatrixRow(payload245, 0).size() == 49,
+              "qr 245-char payload row length 49");
+        CHECK(qris::QrMatrixRow(payload245, 48).size() == 49,
+              "qr 245-char payload last row length 49");
     }
 
     // ---- integration: mock gateway, Midtrans flow ----

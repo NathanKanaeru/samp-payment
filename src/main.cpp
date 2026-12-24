@@ -11,6 +11,7 @@
 
 #include "config.hpp"
 #include "manager.hpp"
+#include "qr_matrix.hpp"
 
 extern void* pAMXFunctions;
 typedef void (*logprintf_t)(const char* format, ...);
@@ -46,6 +47,36 @@ cell SetAmxString(AMX* amx, cell dest_param, cell size_param,
     if (size <= 0) return 0;
     amx_SetString(addr, value.c_str(), 0, 0, size);
     return 1;
+}
+
+// Like SetAmxString, but returns the number of characters copied
+// (truncated to fit dest, excluding the NUL terminator) instead of 1.
+// Used by the QR matrix natives, whose contract is a copied length;
+// the older natives keep their historical return value.
+cell SetAmxStringLen(AMX* amx, cell dest_param, cell size_param,
+                     const std::string& value) {
+    cell* addr = nullptr;
+    if (amx_GetAddr(amx, dest_param, &addr) != AMX_ERR_NONE || !addr) return 0;
+    int size = static_cast<int>(size_param);
+    if (size <= 0) return 0;
+    amx_SetString(addr, value.c_str(), 0, 0, size);
+    size_t copied = std::min(value.size(), static_cast<size_t>(size - 1));
+    return static_cast<cell>(copied);
+}
+
+// One-entry QR matrix cache: rendering a code asks for the size and then
+// every row of the same payload, and re-encoding per row would repeat
+// the mask search dozens of times. Keyed by the payload text itself, so
+// invoice and free-text natives share it. Natives only run on the
+// server main thread, so no locking is needed.
+const std::vector<std::string>& CachedQrRows(const std::string& text) {
+    static std::string cache_text;
+    static std::vector<std::string> cache_rows;
+    if (text != cache_text) {
+        cache_text = text;
+        cache_rows = qris::QrMatrixRows(text);
+    }
+    return cache_rows;
 }
 
 qris::Provider ResolveProvider(cell p) {
@@ -115,6 +146,36 @@ cell AMX_NATIVE_CALL n_QRIS_GetReference(AMX* amx, cell* params) {
     if (!GetInvoiceField(params[1], inv)) return 0;
     return SetAmxString(amx, params[2], params[3], inv.reference);
 }
+cell AMX_NATIVE_CALL n_QRIS_GetQRSize(AMX*, cell* params) {
+    qris::Invoice inv;
+    if (!GetInvoiceField(params[1], inv) || inv.qr_string.empty()) return 0;
+    return static_cast<cell>(CachedQrRows(inv.qr_string).size());
+}
+cell AMX_NATIVE_CALL n_QRIS_GetQRRow(AMX* amx, cell* params) {
+    // (invoiceid, row, dest, size)
+    qris::Invoice inv;
+    std::string row_str;
+    if (GetInvoiceField(params[1], inv) && !inv.qr_string.empty()) {
+        const std::vector<std::string>& rows = CachedQrRows(inv.qr_string);
+        int row = static_cast<int>(params[2]);
+        if (row >= 0 && row < static_cast<int>(rows.size()))
+            row_str = rows[static_cast<size_t>(row)];
+    }
+    return SetAmxStringLen(amx, params[3], params[4], row_str);
+}
+cell AMX_NATIVE_CALL n_QRIS_TextQRSize(AMX* amx, cell* params) {
+    return static_cast<cell>(CachedQrRows(GetAmxString(amx, params[1])).size());
+}
+cell AMX_NATIVE_CALL n_QRIS_TextQRRow(AMX* amx, cell* params) {
+    // (text, row, dest, size)
+    const std::vector<std::string>& rows =
+        CachedQrRows(GetAmxString(amx, params[1]));
+    int row = static_cast<int>(params[2]);
+    std::string row_str;
+    if (row >= 0 && row < static_cast<int>(rows.size()))
+        row_str = rows[static_cast<size_t>(row)];
+    return SetAmxStringLen(amx, params[3], params[4], row_str);
+}
 cell AMX_NATIVE_CALL n_QRIS_IsReady(AMX*, cell* params) {
     return g_manager && g_manager->cfg().ProviderReady(ResolveProvider(params[1]))
                ? 1 : 0;
@@ -132,6 +193,10 @@ const AMX_NATIVE_INFO kNatives[] = {
     {"QRIS_GetQRString", n_QRIS_GetQRString},
     {"QRIS_GetQRUrl", n_QRIS_GetQRUrl},
     {"QRIS_GetReference", n_QRIS_GetReference},
+    {"QRIS_GetQRSize", n_QRIS_GetQRSize},
+    {"QRIS_GetQRRow", n_QRIS_GetQRRow},
+    {"QRIS_TextQRSize", n_QRIS_TextQRSize},
+    {"QRIS_TextQRRow", n_QRIS_TextQRRow},
     {"QRIS_IsReady", n_QRIS_IsReady},
     {nullptr, nullptr},
 };

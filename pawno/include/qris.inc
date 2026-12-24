@@ -188,6 +188,46 @@ native QRIS_GetQRString(invoiceid, dest[], size = sizeof dest);
 native QRIS_GetQRUrl(invoiceid, dest[], size = sizeof dest);
 
 /*
+ * QR module matrix natives
+ * ------------------------
+ * QRIS_GetQRSize() / QRIS_GetQRRow() expose the invoice's QR code as a
+ * raw module matrix so a script can render it itself (for example as
+ * textdraws) instead of linking the player to a QR image. The symbol
+ * uses error correction level L and the smallest version that fits the
+ * payload, which keeps the module count - and therefore the rendering
+ * cost - as low as possible.
+ *
+ * QRIS_GetQRSize() returns the number of modules per side (21, 25, 29,
+ * ...; a typical QRIS payload gives 45 or 49), or 0 when the invoice is
+ * unknown or its QR payload is not available yet.
+ *
+ * QRIS_GetQRRow() copies one row of the matrix into dest as a string of
+ * exactly QRIS_GetQRSize() characters: 'I' for a dark module and ' '
+ * (space) for a light module. Rows are numbered 0..size-1, top to
+ * bottom. Returns the number of characters copied; for an unknown
+ * invoice or a row outside that range it copies "" and returns 0. Size
+ * dest larger than the matrix (e.g. dest[64] covers size 49) or the
+ * row is truncated and the return value is the truncated length.
+ *
+ * The matrix has NO quiet zone: add your own light margin of 4 modules
+ * on every side when rendering, or scanners may refuse to read the
+ * code. Keep the modules square and the dark/light contrast high.
+ */
+native QRIS_GetQRSize(invoiceid);
+native QRIS_GetQRRow(invoiceid, row, dest[], size = sizeof dest);
+
+/*
+ * QRIS_TextQRSize / QRIS_TextQRRow - the same module matrix for any
+ * free text, not tied to an invoice (for example a static QRIS payload
+ * of your own, or any other string a player should scan). Encoding,
+ * row format and return values match QRIS_GetQRSize() /
+ * QRIS_GetQRRow() above; an empty or over-long text (beyond the largest
+ * QR version) gives size 0 and empty rows.
+ */
+native QRIS_TextQRSize(const text[]);
+native QRIS_TextQRRow(const text[], row, dest[], size = sizeof dest);
+
+/*
  * QRIS_GetReference - copy back the reference string that was passed
  * to QRIS_CreateInvoice(). Returns the number of characters copied, 0
  * for an unknown invoice.
