@@ -1,0 +1,36 @@
+{
+    "entry": "examples/donasi-multi-metode.pwn",
+    "include_path": "pawno/include",
+    "output": "donasi-multi-metode.amx",
+    "repo": "samp-payment",
+    "resources": [
+        {
+            "archive": true,
+            "includes": [
+                "pawno/include"
+            ],
+            "name": "^samp-payment-(.*)-linux-x86\\.zip$",
+            "platform": "linux",
+            "plugins": [
+                "plugins/qris.so"
+            ]
+        },
+        {
+            "archive": true,
+            "includes": [
+                "pawno/include"
+            ],
+            "name": "^samp-payment-(.*)-windows-x86\\.zip$",
+            "platform": "windows",
+            "plugins": [
+                "plugins/qris.dll"
+            ]
+        }
+    ],
+    "runtime": {
+        "plugins": [
+            "NathanKanaeru/samp-payment"
+        ]
+    },
+    "user": "NathanKanaeru"
+}
