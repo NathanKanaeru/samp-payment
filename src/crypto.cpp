@@ -14,12 +14,19 @@ namespace qris {
 std::string Sha512Hex(const std::string& input) {
     unsigned char digest[64];
 #ifdef _WIN32
+    // BCryptCreateHash path (Vista+) instead of BCryptHash (Win8+ only).
     BCRYPT_ALG_HANDLE alg = nullptr;
     if (!BCRYPT_SUCCESS(BCryptOpenAlgorithmProvider(&alg, BCRYPT_SHA512_ALGORITHM, nullptr, 0)))
         return "";
-    NTSTATUS st = BCryptHash(alg, nullptr, 0,
-                             reinterpret_cast<PUCHAR>(const_cast<char*>(input.data())),
-                             static_cast<ULONG>(input.size()), digest, sizeof(digest));
+    BCRYPT_HASH_HANDLE hash = nullptr;
+    NTSTATUS st = BCryptCreateHash(alg, &hash, nullptr, 0, nullptr, 0, 0);
+    if (BCRYPT_SUCCESS(st))
+        st = BCryptHashData(hash,
+                            reinterpret_cast<PUCHAR>(const_cast<char*>(input.data())),
+                            static_cast<ULONG>(input.size()), 0);
+    if (BCRYPT_SUCCESS(st))
+        st = BCryptFinishHash(hash, digest, sizeof(digest), 0);
+    if (hash) BCryptDestroyHash(hash);
     BCryptCloseAlgorithmProvider(alg, 0);
     if (!BCRYPT_SUCCESS(st)) return "";
 #else
