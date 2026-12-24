@@ -1,0 +1,23 @@
+{
+  "status_code": "201",
+  "status_message": "ShopeePay transaction is created",
+  "channel_response_code": "0",
+  "channel_response_message": "success",
+  "transaction_id": "bb379c3a-218b-47c7-9b0b-25f71f0f1231",
+  "order_id": "PAY-TEST-SHOPEEPAY",
+  "merchant_id": "YON001",
+  "gross_amount": "25000.00",
+  "currency": "IDR",
+  "payment_type": "shopeepay",
+  "transaction_time": "2020-09-29 11:16:23",
+  "transaction_status": "pending",
+  "fraud_status": "accept",
+  "expiry_time": "2020-09-29 11:31:23",
+  "actions": [
+    {
+      "name": "deeplink-redirect",
+      "method": "GET",
+      "url": "https://wsa.uat.wallet.airpay.co.id/universal-link/wallet/pay?deep_and_deferred=1&token=TESTTOKEN"
+    }
+  ]
+}

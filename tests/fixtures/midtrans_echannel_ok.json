@@ -1,0 +1,16 @@
+{
+  "status_code": "201",
+  "status_message": "OK, Mandiri Bill transaction is successful",
+  "transaction_id": "abb2d93f-dae3-4183-936d-4145423ad72f",
+  "order_id": "PAY-TEST-MANDIRI-BILL",
+  "merchant_id": "G812785002",
+  "gross_amount": "44000.00",
+  "currency": "IDR",
+  "payment_type": "echannel",
+  "transaction_time": "2019-10-23 16:35:31",
+  "transaction_status": "pending",
+  "fraud_status": "accept",
+  "bill_key": "778347787706",
+  "biller_code": "70012",
+  "expiry_time": "2019-10-24 16:35:31"
+}

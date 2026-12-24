@@ -4,7 +4,7 @@ cmake_minimum_required(VERSION 3.15)
 # dipakai di bawah untuk memilih runtime MSVC secara eksplisit.
 cmake_policy(SET CMP0091 NEW)
 
-project(samp-qris VERSION 0.1.0 LANGUAGES C CXX)
+project(samp-payment VERSION 0.2.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -24,6 +24,10 @@ set(QRIS_SOURCES
     src/crypto.cpp
     src/http_client.cpp
     src/providers.cpp
+    src/midtrans_methods.cpp
+    src/xendit_methods.cpp
+    src/paypal.cpp
+    src/stripe_nowpayments.cpp
     src/webhook_server.cpp
     src/manager.cpp
     src/qr_matrix.cpp
@@ -139,7 +143,7 @@ if(QRIS_BUILD_TESTS)
     set(QRIS_TEST_SOURCES ${QRIS_SOURCES})
     list(REMOVE_ITEM QRIS_TEST_SOURCES src/main.cpp src/plugin.def)
 
-    add_executable(qris-tests tests/test_main.cpp ${QRIS_TEST_SOURCES})
+    add_executable(qris-tests tests/test_main.cpp tests/test_payment.cpp ${QRIS_TEST_SOURCES})
 
     target_include_directories(qris-tests PRIVATE
         ${CMAKE_CURRENT_SOURCE_DIR}/src

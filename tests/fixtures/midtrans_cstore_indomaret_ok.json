@@ -1,0 +1,16 @@
+{
+  "status_code": "201",
+  "status_message": "Success, cstore transaction is successful",
+  "transaction_id": "9b3951a4-da50-4089-86df-161d3e9251df",
+  "order_id": "PAY-TEST-CSTORE-INDOMARET",
+  "gross_amount": "44000.00",
+  "currency": "IDR",
+  "payment_type": "cstore",
+  "transaction_time": "2020-01-09 15:15:19",
+  "transaction_status": "pending",
+  "fraud_status": "accept",
+  "merchant_id": "G812785002",
+  "payment_code": "578112341234",
+  "store": "indomaret",
+  "expiry_time": "2020-01-10 15:15:19"
+}

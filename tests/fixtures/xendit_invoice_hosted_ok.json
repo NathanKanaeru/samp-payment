@@ -1,0 +1,38 @@
+{
+  "id": "65f1a2b3c4d5e6f708192a3b",
+  "external_id": "samp-pay-test-hosted-0001",
+  "user_id": "5f27a14a9bf05c73dd040bc8",
+  "status": "PENDING",
+  "merchant_name": "Samp Payment Test",
+  "merchant_profile_picture_url": "https://example.com/logo.png",
+  "amount": 50000,
+  "currency": "IDR",
+  "payer_email": "ahmad@example.com",
+  "description": "Donasi server",
+  "expiry_date": "2026-12-25T07:05:00.000Z",
+  "invoice_url": "https://checkout.xendit.co/web/65f1a2b3c4d5e6f708192a3b",
+  "available_banks": [
+    { "bank_code": "BCA", "collection_type": "POOL", "transfer_amount": 50000, "bank_branch": "Virtual Account", "account_holder_name": "AHMAD GUNAWAN" }
+  ],
+  "available_retail_outlets": [
+    { "retail_outlet_name": "ALFAMART" },
+    { "retail_outlet_name": "INDOMARET" }
+  ],
+  "available_ewallets": [
+    { "ewallet_type": "OVO" },
+    { "ewallet_type": "DANA" }
+  ],
+  "available_qr_codes": [
+    { "qr_code_type": "QRIS" }
+  ],
+  "available_direct_debits": [
+    { "direct_debit_type": "BRI" }
+  ],
+  "available_paylaters": [
+    { "paylater_type": "KREDIVO" }
+  ],
+  "should_exclude_credit_card": false,
+  "should_send_email": false,
+  "created": "2026-12-24T07:05:00.000Z",
+  "updated": "2026-12-24T07:05:00.000Z"
+}

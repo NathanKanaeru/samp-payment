@@ -1,0 +1,31 @@
+{
+  "amount_subtotal": 1050,
+  "amount_total": 1050,
+  "cancel_url": "https://example.com/payment/cancel",
+  "client_reference_id": "QRIS-TEST-STRIPE-0001",
+  "created": 1766595600,
+  "currency": "usd",
+  "customer": "cus_QaBcDeFgHiJkLm",
+  "customer_details": {
+    "email": "player@example.com",
+    "name": "Player One"
+  },
+  "customer_email": "player@example.com",
+  "expires_at": 1766599200,
+  "id": "cs_test_a1B2c3D4e5F6g7H8i9J0k1L2m3N4o5P6q7R8s9T0u1V2w3X4y5Z6",
+  "livemode": false,
+  "metadata": {
+    "order_id": "QRIS-TEST-STRIPE-0001",
+    "reference": "PlayerOne"
+  },
+  "mode": "payment",
+  "object": "checkout.session",
+  "payment_intent": "pi_3QaBcDeFgHiJkLmNoPqRsTuV",
+  "payment_method_types": [
+    "card"
+  ],
+  "payment_status": "paid",
+  "status": "complete",
+  "success_url": "https://example.com/payment/success?session_id={CHECKOUT_SESSION_ID}",
+  "url": null
+}

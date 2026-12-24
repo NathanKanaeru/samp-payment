@@ -1,0 +1,13 @@
+{
+  "status_code": "402",
+  "status_message": "Payment channel is not activated.",
+  "transaction_id": "781ea7c4-3fa3-41a3-a27f-a6ac1efc6c7e",
+  "order_id": "PAY-TEST-ERROR",
+  "merchant_id": "G812785002",
+  "gross_amount": "44000.00",
+  "currency": "IDR",
+  "payment_type": "bank_transfer",
+  "transaction_time": "2025-11-12 14:26:53",
+  "transaction_status": "deny",
+  "fraud_status": "deny"
+}

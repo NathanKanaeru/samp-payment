@@ -1,4 +1,4 @@
-# API Coverage Ledger — samp-qris
+# API Coverage Ledger — samp-payment
 
 Ledger per fitur provider: apa yang sudah terbukti, dan apa yang
 belum. Ledger ini sengaja konservatif — status hanya naik kalau ada
@@ -125,3 +125,38 @@ field yang di sana ditandai BELUM-TERVERIFIKASI.
 Sampai langkah 1–2 terbukti, klaim yang sah untuk plugin ini hanya:
 **logika inti dan alur mock terbukti (52/52 host tests); integrasi
 provider live belum terbukti.**
+
+
+## Ekspansi multi-provider (24 Des 2026 malam)
+
+API generik `PAY_` (`payment.inc`), amount minor unit multi-currency,
+instruksi terstruktur, status machine/idempotency/webhook yang sama.
+Host test **134/134** (unit fixture + mock gateway). Status per
+provider x metode x operasi (create/status/cancel/refund/webhook):
+
+| Provider | Metode | Create | Status/poll | Cancel | Refund | Webhook | Catatan |
+|---|---|---|---|---|---|---|---|
+| Midtrans | QRIS | TERBUKTI-LIVE | TERBUKTI-LIVE | TERBUKTI-LIVE | TERBUKTI-MOCK | TERBUKTI-MOCK | Live sandbox 24 Des; webhook publik BELUM-UJI-LIVE |
+| Midtrans | VA 10 bank + other | TERBUKTI-MOCK (BCA) / HOST (bank lain) | TERBUKTI-MOCK | TERBUKTI-MOCK | TERBUKTI-MOCK | TERBUKTI-MOCK | AKTIVASI-MERCHANT per bank |
+| Midtrans | Mandiri Bill (echannel) | TERBUKTI-HOST | TERBUKTI-MOCK | TERBUKTI-MOCK | TERBUKTI-MOCK | TERBUKTI-MOCK | bill_key+biller_code |
+| Midtrans | GoPay, ShopeePay | TERBUKTI-HOST | TERBUKTI-MOCK | TERBUKTI-MOCK | TERBUKTI-MOCK | TERBUKTI-MOCK | deeplink/redirect actions |
+| Midtrans | OVO, DANA | TERBUKTI-HOST | TERBUKTI-MOCK | TERBUKTI-MOCK | TERBUKTI-MOCK | TERBUKTI-MOCK | Core API terbatas; jalur utama Snap/BI-SNAP, AKTIVASI-MERCHANT |
+| Midtrans | Retail Indomaret/Alfamart/Alfamidi/DAN+DAN | TERBUKTI-HOST | TERBUKTI-MOCK | TERBUKTI-MOCK | TERBUKTI-MOCK | TERBUKTI-MOCK | payment_code |
+| Midtrans | Akulaku, Kredivo | TERBUKTI-HOST | TERBUKTI-MOCK | TERBUKTI-MOCK | TERBUKTI-MOCK | TERBUKTI-MOCK | AKTIVASI-MERCHANT |
+| Midtrans | Kartu via token_id | TERBUKTI-HOST | TERBUKTI-MOCK | TERBUKTI-MOCK | TERBUKTI-MOCK | TERBUKTI-MOCK | token frontend, 3DS redirect; kartu tak pernah lewat plugin |
+| Midtrans | Snap hosted (enabled_payments) | TERBUKTI-HOST | TERBUKTI-MOCK | TERBUKTI-MOCK | TERBUKTI-MOCK | TERBUKTI-MOCK | jalur all-methods |
+| Xendit | QRIS | TERBUKTI-MOCK | TERBUKTI-MOCK | TERBUKTI-MOCK | TERBUKTI-MOCK | TERBUKTI-MOCK | BELUM-UJI-LIVE, tunggu key test Farhan |
+| Xendit | VA 15 bank | TERBUKTI-HOST (fixture) | TERBUKTI-MOCK | TERBUKTI-MOCK | TERBUKTI-MOCK | TERBUKTI-MOCK | AKTIVASI-MERCHANT per bank |
+| Xendit | E-wallet OVO/DANA/LinkAja/ShopeePay/AstraPay/JeniusPay/GoPay | TERBUKTI-HOST | TERBUKTI-MOCK | TERBUKTI-MOCK | TERBUKTI-MOCK | TERBUKTI-MOCK | OVO push ke nomor HP; lain redirect/deeplink |
+| Xendit | Retail Alfamart/Indomaret | TERBUKTI-HOST | TERBUKTI-MOCK | TERBUKTI-MOCK | TERBUKTI-MOCK | TERBUKTI-MOCK | payment_code |
+| Xendit | Kartu token, PayLater Akulaku/Kredivo, direct debit | TERBUKTI-HOST | TERBUKTI-MOCK | TERBUKTI-MOCK | TERBUKTI-MOCK | TERBUKTI-MOCK | AKTIVASI-MERCHANT |
+| Xendit | Hosted invoice | TERBUKTI-HOST | TERBUKTI-MOCK | TERBUKTI-MOCK | TERBUKTI-MOCK | TERBUKTI-MOCK | invoice URL |
+| PayPal | Orders v2 (balance/kartu/Pay Later/Venmo) | TERBUKTI-MOCK | TERBUKTI-MOCK | lokal (order lapse) | TERBUKTI-HOST | TERBUKTI-MOCK | OAuth cache, auto-capture sesudah APPROVED, verify-webhook-signature raw body; BELUM-UJI-LIVE tunggu sandbox app Farhan |
+| Stripe | Checkout hosted (semua metode aktif akun) | TERBUKTI-MOCK | TERBUKTI-MOCK | TERBUKTI-HOST (expire) | TERBUKTI-HOST | TERBUKTI-MOCK | HMAC-SHA256 vektor + replay + bad-sig 401 terbukti; BELUM-UJI-LIVE tunggu sk_test Farhan |
+| NOWPayments | Crypto (ticker = channel) | TERBUKTI-HOST | TERBUKTI-HOST | lokal (payment lapse) | manual dashboard | TERBUKTI-HOST | IPN HMAC-SHA512 sorted-JSON; BELUM-UJI-LIVE tunggu API key |
+| DOKU / Tripay | — | BELUM | BELUM | BELUM | BELUM | BELUM | Tidak ditambah: cakupan metode Indonesia sudah ter-cover Midtrans+Xendit; tambah hanya bila ada kebutuhan merchant spesifik Farhan |
+
+Batas jujur: belum ada uji live PayPal/Stripe/Xendit/NOWPayments
+(butuh key sandbox Farhan), webhook publik belum diuji live untuk
+provider mana pun, Windows belum uji live, client PC belum uji scan
+QR textdraw.

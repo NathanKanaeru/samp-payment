@@ -1,0 +1,26 @@
+{
+  "business_id": "5f27a14a9bf05c73dd040bc8",
+  "reference_id": "samp-pay-test-alfa-0001",
+  "payment_request_id": "pr-11111111-2222-4333-8444-555555555559",
+  "type": "REUSABLE_PAYMENT_CODE",
+  "country": "ID",
+  "currency": "IDR",
+  "request_amount": 50000,
+  "capture_method": "AUTOMATIC",
+  "channel_code": "ALFAMART",
+  "channel_properties": {
+    "customer_name": "Ahmad Gunawan",
+    "payment_code": "8812345678901234",
+    "expires_at": "2026-12-26T07:05:00Z"
+  },
+  "created": "2026-12-24T07:05:00Z",
+  "updated": "2026-12-24T07:05:00Z",
+  "actions": [
+    {
+      "type": "PRESENT_TO_CUSTOMER",
+      "descriptor": "PAYMENT_CODE",
+      "value": "8812345678901234"
+    }
+  ],
+  "status": "ACCEPTING_PAYMENTS"
+}

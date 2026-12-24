@@ -15,7 +15,71 @@
 
 namespace qris {
 
-enum class Provider : int { Midtrans = 0, Xendit = 1 };
+enum class Provider : int { Midtrans = 0, Xendit = 1, PayPal = 2, Stripe = 3, NowPayments = 4 };
+
+// Payment method (generic PAY_ API). Channel string carries the
+// provider-specific code (bank, wallet, store, crypto ticker...).
+enum class Method : int {
+    Qris = 0, VirtualAccount = 1, MandiriBill = 2, EWallet = 3,
+    RetailOutlet = 4, Card = 5, PayLater = 6, HostedCheckout = 7,
+    PayPal = 8, Crypto = 9, DirectDebit = 10, BankTransfer = 11,
+};
+
+// How the player completes payment.
+enum class InstructionType : int {
+    None = 0, QrString = 1, QrUrl = 2, VaNumber = 3, PaymentCode = 4,
+    RedirectUrl = 5, Deeplink = 6, BillKey = 7, CryptoAddress = 8,
+};
+
+inline const char* ProviderName(Provider p) {
+    switch (p) {
+        case Provider::Midtrans: return "midtrans";
+        case Provider::Xendit: return "xendit";
+        case Provider::PayPal: return "paypal";
+        case Provider::Stripe: return "stripe";
+        case Provider::NowPayments: return "nowpayments";
+    }
+    return "unknown";
+}
+
+// ISO 4217 minor-unit exponent for currencies we accept. -1 = unknown.
+inline int CurrencyExponent(const std::string& cur) {
+    if (cur=="IDR"||cur=="JPY"||cur=="KRW"||cur=="VND"||cur=="CLP") return 0;
+    if (cur=="USD"||cur=="EUR"||cur=="GBP"||cur=="SGD"||cur=="MYR"||
+        cur=="AUD"||cur=="PHP"||cur=="THB"||cur=="INR"||cur=="BRL"||
+        cur=="MXN"||cur=="CAD"||cur=="NZD"||cur=="HKD"||cur=="TWD"||
+        cur=="CNY"||cur=="PLN"||cur=="SEK"||cur=="NOK"||cur=="DKK"||
+        cur=="CHF"||cur=="ZAR"||cur=="AED"||cur=="SAR"||cur=="TRY"||
+        cur=="RUB"||cur=="UAH"||cur=="CZK"||cur=="HUF") return 2;
+    if (cur=="KWD"||cur=="BHD"||cur=="OMR") return 3;
+    return -1;
+}
+
+// Format minor units as decimal string ("10000" IDR, "10.50" USD).
+inline std::string FormatMinor(int64_t minor, const std::string& cur) {
+    int exp = CurrencyExponent(cur); if (exp < 0) exp = 2;
+    bool neg = minor < 0; uint64_t v = neg ? -static_cast<uint64_t>(minor) : minor;
+    std::string digits = std::to_string(v);
+    if (exp == 0) return (neg?"-":"") + digits;
+    if ((int)digits.size() <= exp) digits = std::string(exp+1-digits.size(),'0') + digits;
+    return (neg?"-":"") + digits.substr(0, digits.size()-exp) + "." +
+           digits.substr(digits.size()-exp);
+}
+
+// Parse decimal string to minor units; rejects excess precision.
+inline bool ParseMinor(const std::string& s, const std::string& cur, int64_t& out) {
+    int exp = CurrencyExponent(cur); if (exp < 0) return false;
+    if (s.empty()) return false;
+    size_t dot = s.find('.');
+    std::string whole = dot==std::string::npos ? s : s.substr(0,dot);
+    std::string frac = dot==std::string::npos ? "" : s.substr(dot+1);
+    if (whole.empty() || (int)frac.size() > exp) return false;
+    for (char c: whole) if (c<'0'||c>'9') return false;
+    for (char c: frac) if (c<'0'||c>'9') return false;
+    frac += std::string(exp - frac.size(), '0');
+    try { out = std::stoll(whole + frac); } catch (...) { return false; }
+    return true;
+}
 
 enum class Status : int {
     None = 0,
@@ -152,6 +216,21 @@ struct Invoice {
     std::string payment_id;        // Xendit py-... capture id (refund)
     std::string qr_string;
     std::string qr_url;
+    // generic PAY_ fields (defaults keep QRIS_ behaviour identical)
+    Method method = Method::Qris;
+    std::string channel;           // provider channel code (bca, ovo, BTC...)
+    std::string currency = "IDR";  // ISO 4217; amount is minor units
+    InstructionType instruction_type = InstructionType::None;
+    std::string instruction_value; // VA number / payment code / URL / address
+    std::string instruction_label; // bank/store name for display
+    std::string checkout_url;      // hosted checkout / approve link
+    std::string capture_id;        // PayPal capture / Stripe charge id
+    std::string customer_name;
+    std::string customer_email;
+    std::string customer_phone;
+    std::string token_id;          // card token from frontend (never PAN)
+    std::string success_url;
+    std::string cancel_url;
     Status status = Status::None;
     int64_t created_at = 0;        // epoch seconds
     int64_t expires_at = 0;        // epoch seconds, 0 = unknown
@@ -171,6 +250,14 @@ struct Event {
     std::string qr_string;
     std::string qr_url;
     std::string reason;
+    Provider provider = Provider::Midtrans;
+    Method method = Method::Qris;
+    std::string channel;
+    std::string currency = "IDR";
+    InstructionType instruction_type = InstructionType::None;
+    std::string instruction_value;
+    std::string instruction_label;
+    std::string checkout_url;
 };
 
 // Thread-safe invoice store. All status changes go through ApplyStatus,
@@ -225,6 +312,19 @@ public:
         if (expires_at > 0) it->second.expires_at = expires_at;
     }
 
+    void UpdateInstruction(int id, InstructionType type, const std::string& value,
+                           const std::string& label, const std::string& checkout_url,
+                           const std::string& capture_id) {
+        std::lock_guard<std::mutex> lock(mutex_);
+        auto it = by_id_.find(id);
+        if (it == by_id_.end()) return;
+        if (type != InstructionType::None) it->second.instruction_type = type;
+        if (!value.empty()) it->second.instruction_value = value;
+        if (!label.empty()) it->second.instruction_label = label;
+        if (!checkout_url.empty()) it->second.checkout_url = checkout_url;
+        if (!capture_id.empty()) it->second.capture_id = capture_id;
+    }
+
     void SetPaymentId(int id, const std::string& payment_id) {
         if (payment_id.empty()) return;
         std::lock_guard<std::mutex> lock(mutex_);
@@ -261,6 +361,13 @@ public:
         ev.new_status = to;
         ev.order_id = inv.order_id;
         ev.reference = inv.reference;
+        ev.provider = inv.provider; ev.method = inv.method;
+        ev.channel = inv.channel; ev.currency = inv.currency;
+        ev.instruction_type = inv.instruction_type;
+        ev.instruction_value = inv.instruction_value;
+        ev.instruction_label = inv.instruction_label;
+        ev.checkout_url = inv.checkout_url;
+        ev.qr_string = inv.qr_string; ev.qr_url = inv.qr_url;
         ev.type = Event::Type::StatusChange;
         events.push_back(ev);
         if (to == Status::Paid && !inv.paid_callback_fired) {

@@ -14,6 +14,11 @@ struct CreateResult {
     std::string provider_ref;
     std::string qr_string;
     std::string qr_url;
+    InstructionType instruction_type = InstructionType::None;
+    std::string instruction_value;
+    std::string instruction_label;
+    std::string checkout_url;
+    std::string capture_id;
     int64_t expires_at = 0;
     std::string error;
 };
@@ -23,6 +28,9 @@ struct StatusResult {
     Status status = Status::None;
     int64_t amount = -1; // -1 = gateway did not report
     std::string payment_id; // Xendit py-... (refund handle)
+    std::string capture_id;
+    std::string currency;   // reported currency, empty = not reported
+    bool needs_capture = false; // PayPal APPROVED awaiting capture
     std::string error;
 };
 
@@ -33,6 +41,10 @@ struct WebhookResult {
     Status status = Status::None;
     int64_t amount = -1;
     std::string payment_id;
+    std::string capture_id;
+    std::string currency;
+    std::string event_id;   // provider event id for replay dedupe
+    bool needs_capture = false;
     std::string error;
 };
 

@@ -564,3 +564,65 @@ sendiri — biaya final mengikuti akunmu.
 - `../examples/donasi-qris.pwn` — contoh filterscript donasi lengkap.
 - `../pawno/include/qris.inc` — API Pawn final beserta dokumentasi
   tiap native/callback.
+
+
+## Provider internasional: PayPal, Stripe, NOWPayments
+
+Selain QRIS/VA/e-wallet/retail Indonesia (Midtrans/Xendit), plugin
+sekarang mendukung pembayaran luar negeri lewat API generik `PAY_`
+di `payment.inc`. Contoh lengkap: `examples/donasi-multi-metode.pwn`.
+Konfigurasi di `payment.cfg` (contoh: `payment.cfg.example`); `qris.cfg`
+lama tetap dibaca dan menimpa nilai yang sama.
+
+### PayPal (Orders API v2)
+
+1. Buka developer.paypal.com > **Apps & Credentials**, pilih tab
+   **Sandbox** untuk uji, buat REST app.
+2. Salin **Client ID** dan **Secret** ke `paypal_client_id` /
+   `paypal_client_secret` di `payment.cfg`. `paypal_production=0`
+   untuk sandbox, `1` untuk live (kredensial live terpisah).
+3. Di app yang sama buat **Webhook** ke
+   `https://domainmu.example/payment/paypal`, subscribe event
+   `CHECKOUT.ORDER.APPROVED`, `PAYMENT.CAPTURE.COMPLETED`,
+   `PAYMENT.CAPTURE.DENIED`, `PAYMENT.CAPTURE.REFUNDED`, lalu salin
+   **Webhook ID**-nya ke `paypal_webhook_id`.
+4. Alur: pemain menerima link approve PayPal, sesudah approve plugin
+   capture otomatis (webhook/polling), `OnPaymentPaid` fire sekali.
+   Nominal dalam minor unit: USD 1050 = $10.50.
+
+### Stripe (Checkout hosted, semua metode aktif akun)
+
+1. dashboard.stripe.com > **Developers > API keys**: salin Secret key
+   test (`sk_test_...`) ke `stripe_secret_key`. Jangan pakai key live
+   sebelum uji test lolos.
+2. **Developers > Webhooks**: tambah endpoint
+   `https://domainmu.example/payment/stripe`, event
+   `checkout.session.completed`, `checkout.session.expired`,
+   `checkout.session.async_payment_succeeded/failed`,
+   `charge.refunded`; salin signing secret (`whsec_...`) ke
+   `stripe_webhook_secret`.
+3. Metode yang tampil di halaman Checkout = metode yang aktif di
+   dashboard Stripe-mu (kartu, Apple/Google Pay, Link, metode lokal
+   negara lain). Kosongkan `stripe_payment_method_types` untuk semua
+   metode aktif, atau isi daftar koma untuk membatasi.
+4. Set `checkout_success_url` / `checkout_cancel_url` ke halaman
+   statis milikmu.
+
+### NOWPayments (crypto)
+
+1. Buat akun nowpayments.io, ambil API key + IPN secret, isi
+   `nowpayments_api_key` / `nowpayments_ipn_secret`.
+2. Set IPN callback URL di dashboard ke
+   `https://domainmu.example/payment/nowpayments`.
+3. Pemain menerima alamat crypto tujuan (`channel` = ticker, mis.
+   `btc`, `usdttrc20`); harga dalam fiat minor unit.
+
+### Catatan aktivasi & biaya
+
+Channel Midtrans/Xendit harus diaktifkan dulu di akun merchant
+(terutama Core API production, e-wallet tertentu, PayLater, direct
+debit); channel belum aktif mengembalikan error gateway yang jelas.
+Biaya per metode mengikuti pricing resmi masing-masing provider
+(Midtrans QRIS 0,7%, VA/retail flat per transaksi, PayPal/Stripe
+persentase + fixed fee per negara) — cek halaman pricing provider
+sebelum menentukan harga jual VIP.

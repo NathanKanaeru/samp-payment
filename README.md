@@ -1,32 +1,41 @@
-# samp-qris
+# samp-payment
 
-A SA-MP / open.mp server plugin that lets players pay with **QRIS** — the
-Indonesian QR payment standard — through a payment gateway. Create an
-invoice from Pawn, show the player a QR code, and grant the purchased
-item, VIP status, or currency when the payment is confirmed.
+A SA-MP / open.mp server plugin that lets players pay with **all common
+payment methods** — Indonesian QRIS/VA/e-wallet/retail and international
+PayPal, Stripe Checkout, and crypto — through one Pawn API. Create a
+payment from Pawn, show the player the structured instruction (QR code,
+VA number, retail payment code, redirect/checkout URL, crypto address),
+and grant the purchased item when `OnPaymentPaid()` fires exactly once.
 
-Two providers are supported:
+> Renamed from **samp-qris** (GitHub redirects the old URL). The legacy
+> `QRIS_` API, `qris.inc`, `qris_textdraw.inc`, `qris.cfg`, and the
+> `qris.so`/`qris.dll` binary names keep working unchanged; the generic
+> API is `PAY_` in `payment.inc` with `payment.cfg`.
 
-- **Midtrans** — Core API QRIS (`POST /v2/charge`, `payment_type=qris`)
-- **Xendit** — Payments API v3 (`POST /v3/payment_requests`,
-  `type=PAY`, `channel_code=QRIS`)
+## Provider x method matrix
 
-> **Status:** early release. Host tests against a mock gateway pass
-> 52/52, and the **Midtrans sandbox flow is live-proven** (24 Dec 2026:
-> plugin on a real 32-bit SA-MP server created a Rp10.000 QRIS invoice,
-> it was paid through the Midtrans sandbox simulator, the API reported
-> `settlement`, and `OnQRISPaid` fired exactly once via the polling
-> fallback; a second invoice was cancelled live). **Xendit is not
-> live-tested yet**, the live Midtrans webhook path is not proven yet
-> (no public URL in that test), and the Windows build has not been
-> live-tested on a server yet. See
-> [Honest limitations](#honest-limitations) and
-> [docs/API-COVERAGE.md](docs/API-COVERAGE.md) for exactly what is and
-> is not proven. Test in sandbox mode before taking real money.
+| Provider | Methods | Currencies | Webhook verification |
+|---|---|---|---|
+| **Midtrans** Core API + Snap | QRIS, VA BCA/BNI/BRI/Permata/CIMB/Danamon/BSI/SeaBank/Saqu/other, Mandiri Bill, GoPay, ShopeePay, OVO/DANA (Snap/BI-SNAP where Core API does not offer them), Indomaret/Alfamart/Alfamidi/DAN+DAN, Akulaku, Kredivo, card via frontend `token_id`, Snap hosted (all active methods) | IDR | SHA512 `signature_key` |
+| **Xendit** Payments API v3 | QRIS, VA (BCA/BNI/BRI/Mandiri/Permata/BSI/BJB/CIMB/Danamon/DBS/BNC/BSS/INA/Muamalat/Sahabat Sampoerna), e-wallet OVO/DANA/LinkAja/ShopeePay/AstraPay/JeniusPay/GoPay, retail Alfamart/Indomaret, card token, PayLater Akulaku/Kredivo, direct debit, hosted invoice | IDR (+ account currencies) | `x-callback-token` |
+| **PayPal** Orders v2 | PayPal balance, cards, Pay Later, Venmo (US) via approve link; auto-capture on approval | PayPal-supported (USD, EUR, ...) | `verify-webhook-signature` postback, raw body |
+| **Stripe** Checkout hosted | Every method active on the Stripe account (cards, Apple/Google Pay, Link, local methods by country) | Stripe-supported | `Stripe-Signature` HMAC-SHA256, 300s tolerance |
+| **NOWPayments** | Crypto (BTC, ETH, USDT, 100+ tickers as `channel`) | Fiat price + crypto pay | IPN HMAC-SHA512 sorted-JSON |
 
-Bahasa Indonesia guide for server owners:
-[docs/PANDUAN-ID.md](docs/PANDUAN-ID.md).
-Provider research notes: [docs/PROVIDER-RESEARCH.md](docs/PROVIDER-RESEARCH.md).
+Amounts are **minor units**: IDR/JPY/KRW whole, USD/EUR cents
+(`1050` = $10.50). Channels must be activated on the merchant account;
+an inactive channel returns a clear gateway error, never a fake success.
+Card numbers never touch the plugin — only frontend tokens / hosted pages.
+
+> **Status:** Midtrans QRIS sandbox flow is **live-proven** (24 Dec 2026,
+> see below). All other providers/methods are **mock-proven** (host tests
+> 134/134 against fixtures + mock gateways) and wait for sandbox keys
+> for live proof: PayPal sandbox app, Stripe test keys, Xendit test key,
+> NOWPayments API key. See [docs/API-COVERAGE.md](docs/API-COVERAGE.md)
+> for the per-method ledger with honest labels.
+
+Bahasa Indonesia guide: [docs/PANDUAN-ID.md](docs/PANDUAN-ID.md).
+Generic example: [examples/donasi-multi-metode.pwn](examples/donasi-multi-metode.pwn).
 
 ## Features
 

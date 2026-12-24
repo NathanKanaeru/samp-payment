@@ -1,0 +1,10 @@
+{
+  "error": {
+    "code": "parameter_missing",
+    "doc_url": "https://stripe.com/docs/error-codes/parameter-missing",
+    "message": "Missing required param: success_url.",
+    "param": "success_url",
+    "request_log_url": "https://dashboard.stripe.com/test/logs/req_QaBcDeFgHiJkLm?t=1766595600",
+    "type": "invalid_request_error"
+  }
+}

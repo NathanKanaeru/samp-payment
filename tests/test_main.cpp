@@ -24,6 +24,8 @@
 #include "providers.hpp"
 #include "qr_matrix.hpp"
 #include "qris_core.hpp"
+#include <utility>
+std::pair<int,int> RunPaymentTests(const std::string& fixtures);
 
 static int g_pass = 0, g_fail = 0;
 #define CHECK(cond, name)                                                     \
@@ -493,6 +495,8 @@ int main(int argc, char** argv) {
     }
 
     mock.Stop();
+    auto pay = RunPaymentTests(fixtures);
+    g_pass += pay.first; g_fail += pay.second;
     std::printf("\n%d passed, %d failed\n", g_pass, g_fail);
     return g_fail == 0 ? 0 : 1;
 }

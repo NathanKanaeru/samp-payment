@@ -1,0 +1,15 @@
+{
+  "status_code": "201",
+  "status_message": "Ovo transaction is created",
+  "transaction_id": "781ea7c4-3fa3-41a3-a27f-a6ac1efc6c7e",
+  "order_id": "PAY-TEST-OVO",
+  "merchant_id": "G812785002",
+  "gross_amount": "15000.00",
+  "currency": "IDR",
+  "payment_type": "ovo",
+  "transaction_time": "2025-11-12 14:26:53",
+  "transaction_status": "pending",
+  "fraud_status": "accept",
+  "expiry_time": "2025-11-12 14:27:58",
+  "payer_phone_number": "081111111111"
+}

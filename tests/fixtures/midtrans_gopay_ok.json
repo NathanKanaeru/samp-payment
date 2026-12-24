@@ -1,0 +1,35 @@
+{
+  "status_code": "201",
+  "status_message": "GO-PAY transaction is created",
+  "transaction_id": "231c79c5-e39e-4993-86da-cadcaee56c1d",
+  "order_id": "PAY-TEST-GOPAY",
+  "gross_amount": "44000.00",
+  "currency": "IDR",
+  "payment_type": "gopay",
+  "transaction_time": "2019-10-08 12:41:36",
+  "transaction_status": "pending",
+  "fraud_status": "accept",
+  "expiry_time": "2019-10-08 12:56:36",
+  "actions": [
+    {
+      "name": "generate-qr-code",
+      "method": "GET",
+      "url": "https://api.sandbox.midtrans.com/v2/gopay/231c79c5-e39e-4993-86da-cadcaee56c1d/qr-code"
+    },
+    {
+      "name": "deeplink-redirect",
+      "method": "GET",
+      "url": "https://simulator.sandbox.midtrans.com/gopay/ui/checkout?referenceid=Y0xwjoQ9uy"
+    },
+    {
+      "name": "get-status",
+      "method": "GET",
+      "url": "https://api.sandbox.midtrans.com/v2/231c79c5-e39e-4993-86da-cadcaee56c1d/status"
+    },
+    {
+      "name": "cancel",
+      "method": "POST",
+      "url": "https://api.sandbox.midtrans.com/v2/231c79c5-e39e-4993-86da-cadcaee56c1d/cancel"
+    }
+  ]
+}

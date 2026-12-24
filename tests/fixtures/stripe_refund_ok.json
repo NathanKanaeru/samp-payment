@@ -1,0 +1,16 @@
+{
+  "amount": 1050,
+  "balance_transaction": "txn_3QaBcDeFgHiJkLmNoPqRsTuV",
+  "charge": "ch_3QaBcDeFgHiJkLmNoPqRsTuV",
+  "created": 1766602800,
+  "currency": "usd",
+  "id": "re_3QaBcDeFgHiJkLmNoPqRsTuV",
+  "metadata": {},
+  "object": "refund",
+  "payment_intent": "pi_3QaBcDeFgHiJkLmNoPqRsTuV",
+  "reason": null,
+  "receipt_number": null,
+  "source_transfer_reversal": null,
+  "status": "succeeded",
+  "transfer_reversal": null
+}

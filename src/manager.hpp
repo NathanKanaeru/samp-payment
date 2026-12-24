@@ -7,7 +7,9 @@
 #include <queue>
 #include <string>
 #include <thread>
+#include <unordered_set>
 #include "config.hpp"
+#include "providers.hpp"
 #include "qris_core.hpp"
 #include "webhook_server.hpp"
 
@@ -31,6 +33,14 @@ public:
     int CreateInvoice(int playerid, int64_t amount, const std::string& reference,
                       const std::string& description, int expiry_seconds,
                       Provider provider);
+    // Generic PAY_ invoice: amount in minor units of currency.
+    int CreatePayment(int playerid, int64_t amount_minor, const std::string& currency,
+                      Provider provider, Method method, const std::string& channel,
+                      const std::string& reference, const std::string& description,
+                      int expiry_seconds, const std::string& customer_name,
+                      const std::string& customer_email,
+                      const std::string& customer_phone,
+                      const std::string& token_id);
     bool CancelInvoice(int invoice_id);
     bool CheckStatus(int invoice_id);
     bool RefundInvoice(int invoice_id, int64_t amount, const std::string& reason);
@@ -47,7 +57,10 @@ private:
     void PushEvent(Event ev);
     void PushEvents(const std::vector<Event>& evs);
     void ApplyGatewayStatus(const Invoice& inv, Status status, int64_t amount,
-                            const char* source);
+                            const char* source, const std::string& currency = "");
+    StatusResult FetchStatus(const Invoice& inv);
+    void MaybeCapture(const Invoice& inv); // PayPal APPROVED -> capture
+    bool SeenEvent(const std::string& event_id);
     void PollLoop();
     void Log(const std::string& msg);
 
@@ -58,6 +71,8 @@ private:
     std::mutex event_mutex_;
     std::queue<Event> events_;
     std::atomic<bool> running_{false};
+    std::mutex seen_mutex_;
+    std::unordered_set<std::string> seen_events_;
     std::thread poll_thread_;
 };
 

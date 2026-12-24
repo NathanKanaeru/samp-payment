@@ -1,0 +1,15 @@
+{
+  "status_code": "201",
+  "status_message": "Success, Kredivo transaction is created",
+  "transaction_id": "c1b4e32c-fd32-4ce3-98ed-130a6faf0fef",
+  "order_id": "PAY-TEST-KREDIVO",
+  "redirect_url": "https://api.sandbox.midtrans.com/v2/oms/redirect/c1b4e32c-fd32-4ce3-98ed-130a6faf0fef",
+  "merchant_id": "G812785002",
+  "gross_amount": "44000.00",
+  "currency": "IDR",
+  "payment_type": "kredivo",
+  "transaction_time": "2020-01-09 17:58:00",
+  "transaction_status": "pending",
+  "fraud_status": "accept",
+  "expiry_time": "2020-01-10 17:58:00"
+}

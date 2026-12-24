@@ -1,0 +1,45 @@
+{
+  "api_version": "2024-11-20.acacia",
+  "created": 1766595900,
+  "data": {
+    "object": {
+      "amount": 1050,
+      "amount_capturable": 0,
+      "amount_details": {
+        "tip": {}
+      },
+      "amount_received": 1050,
+      "canceled_at": null,
+      "capture_method": "automatic_async",
+      "client_secret": "pi_3QaBcDeFgHiJkLmNoPqRsTuV_secret_QaBcDeFgHiJkLmNoPqRsTuVwXyZ",
+      "confirmation_method": "automatic",
+      "created": 1766595600,
+      "currency": "usd",
+      "customer": "cus_QaBcDeFgHiJkLm",
+      "description": null,
+      "id": "pi_3QaBcDeFgHiJkLmNoPqRsTuV",
+      "latest_charge": "ch_3QaBcDeFgHiJkLmNoPqRsTuV",
+      "livemode": false,
+      "metadata": {
+        "order_id": "QRIS-TEST-STRIPE-0001",
+        "reference": "PlayerOne"
+      },
+      "object": "payment_intent",
+      "payment_method": "pm_1QaBcDeFgHiJkLmNoPqRsTuV",
+      "payment_method_types": [
+        "card"
+      ],
+      "receipt_email": "player@example.com",
+      "status": "succeeded"
+    }
+  },
+  "id": "evt_1QaBcDeFgHiJkLmNoPqRsTuY",
+  "livemode": false,
+  "object": "event",
+  "pending_webhooks": 1,
+  "request": {
+    "id": "req_QaBcDeFgHiJkLm",
+    "idempotency_key": null
+  },
+  "type": "payment_intent.succeeded"
+}

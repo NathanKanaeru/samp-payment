@@ -1,0 +1,41 @@
+{
+  "api_version": "2024-11-20.acacia",
+  "created": 1766602800,
+  "data": {
+    "object": {
+      "amount": 1050,
+      "amount_captured": 1050,
+      "amount_refunded": 1050,
+      "billing_details": {
+        "email": "player@example.com",
+        "name": "Player One"
+      },
+      "captured": true,
+      "created": 1766595900,
+      "currency": "usd",
+      "customer": "cus_QaBcDeFgHiJkLm",
+      "id": "ch_3QaBcDeFgHiJkLmNoPqRsTuV",
+      "livemode": false,
+      "metadata": {
+        "order_id": "QRIS-TEST-STRIPE-0001",
+        "reference": "PlayerOne"
+      },
+      "object": "charge",
+      "paid": true,
+      "payment_intent": "pi_3QaBcDeFgHiJkLmNoPqRsTuV",
+      "payment_method": "pm_1QaBcDeFgHiJkLmNoPqRsTuV",
+      "receipt_email": "player@example.com",
+      "refunded": true,
+      "status": "succeeded"
+    }
+  },
+  "id": "evt_1QaBcDeFgHiJkLmNoPqRsTuX",
+  "livemode": false,
+  "object": "event",
+  "pending_webhooks": 1,
+  "request": {
+    "id": "req_QaBcDeFgHiJkLm",
+    "idempotency_key": "QRIS-TEST-STRIPE-0001-refund-1050"
+  },
+  "type": "charge.refunded"
+}

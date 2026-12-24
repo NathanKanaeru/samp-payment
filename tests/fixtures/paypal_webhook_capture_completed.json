@@ -1,0 +1,78 @@
+{
+    "create_time": "2026-12-24T11:31:05.000Z",
+    "event_type": "PAYMENT.CAPTURE.COMPLETED",
+    "event_version": "1.0",
+    "id": "WH-COC11055RA711503B-4YM959094A4828426",
+    "links": [
+        {
+            "encType": "application/json",
+            "href": "https://api-m.sandbox.paypal.com/v1/notifications/webhooks-events/WH-COC11055RA711503B-4YM959094A4828426",
+            "method": "GET",
+            "rel": "self"
+        },
+        {
+            "encType": "application/json",
+            "href": "https://api-m.sandbox.paypal.com/v1/notifications/webhooks-events/WH-COC11055RA711503B-4YM959094A4828426/resend",
+            "method": "POST",
+            "rel": "resend"
+        }
+    ],
+    "resource": {
+        "amount": {
+            "currency_code": "USD",
+            "value": "10.50"
+        },
+        "create_time": "2026-12-24T11:31:00Z",
+        "custom_id": "farhan",
+        "final_capture": true,
+        "id": "2GG279541U471931P",
+        "links": [
+            {
+                "href": "https://api-m.sandbox.paypal.com/v2/payments/captures/2GG279541U471931P",
+                "method": "GET",
+                "rel": "self"
+            },
+            {
+                "href": "https://api-m.sandbox.paypal.com/v2/payments/captures/2GG279541U471931P/refund",
+                "method": "POST",
+                "rel": "refund"
+            },
+            {
+                "href": "https://api-m.sandbox.paypal.com/v2/checkout/orders/5O190127TN364715T",
+                "method": "GET",
+                "rel": "up"
+            }
+        ],
+        "seller_protection": {
+            "dispute_categories": [
+                "ITEM_NOT_RECEIVED",
+                "UNAUTHORIZED_TRANSACTION"
+            ],
+            "status": "ELIGIBLE"
+        },
+        "seller_receivable_breakdown": {
+            "gross_amount": {
+                "currency_code": "USD",
+                "value": "10.50"
+            },
+            "net_amount": {
+                "currency_code": "USD",
+                "value": "9.74"
+            },
+            "paypal_fee": {
+                "currency_code": "USD",
+                "value": "0.76"
+            }
+        },
+        "status": "COMPLETED",
+        "supplementary_data": {
+            "related_ids": {
+                "order_id": "5O190127TN364715T"
+            }
+        },
+        "update_time": "2026-12-24T11:31:00Z"
+    },
+    "resource_type": "capture",
+    "resource_version": "2.0",
+    "summary": "Payment completed for $ 10.50 USD"
+}

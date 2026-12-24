@@ -86,6 +86,7 @@ jobs:
             build/artifact/plugins/qris.so
             pawno/include/qris.inc
             pawno/include/qris_textdraw.inc
+            pawno/include/payment.inc
 
       - if: runner.os == 'Windows'
         name: Upload artifact (Windows)
@@ -97,3 +98,4 @@ jobs:
             build/artifact/plugins/qris.dll
             pawno/include/qris.inc
             pawno/include/qris_textdraw.inc
+            pawno/include/payment.inc

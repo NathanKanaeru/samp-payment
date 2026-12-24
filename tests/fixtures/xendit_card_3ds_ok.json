@@ -1,0 +1,26 @@
+{
+  "business_id": "5f27a14a9bf05c73dd040bc8",
+  "reference_id": "samp-pay-test-card-0001",
+  "payment_request_id": "pr-11111111-2222-4333-8444-55555555555a",
+  "payment_token_id": "pt-22222222-3333-4444-8555-666666666666",
+  "type": "PAY",
+  "country": "ID",
+  "currency": "IDR",
+  "request_amount": 100000,
+  "capture_method": "AUTOMATIC",
+  "channel_code": "CARDS",
+  "channel_properties": {
+    "success_return_url": "https://example.com/payment/success",
+    "failure_return_url": "https://example.com/payment/cancel"
+  },
+  "created": "2026-12-24T07:05:00Z",
+  "updated": "2026-12-24T07:05:00Z",
+  "actions": [
+    {
+      "type": "REDIRECT_CUSTOMER",
+      "descriptor": "WEB_URL",
+      "value": "https://checkout.xendit.co/web/cards/3ds/xyz789"
+    }
+  ],
+  "status": "REQUIRES_ACTION"
+}

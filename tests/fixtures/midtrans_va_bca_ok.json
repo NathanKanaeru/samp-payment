@@ -1,0 +1,20 @@
+{
+  "status_code": "201",
+  "status_message": "Success, Bank Transfer transaction is created",
+  "transaction_id": "be03df7d-2f97-4c8c-a53c-8959f1b67295",
+  "order_id": "PAY-TEST-VA-BCA",
+  "merchant_id": "G812785002",
+  "gross_amount": "44000.00",
+  "currency": "IDR",
+  "payment_type": "bank_transfer",
+  "transaction_time": "2019-10-23 16:33:49",
+  "transaction_status": "pending",
+  "va_numbers": [
+    {
+      "bank": "bca",
+      "va_number": "812785002530231"
+    }
+  ],
+  "fraud_status": "accept",
+  "expiry_time": "2019-10-24 16:33:49"
+}

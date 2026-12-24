@@ -196,7 +196,9 @@ void WebhookServer::HandleClient(int sock, const std::string& peer_ip) {
     if (method != "POST") { respond(405); return; }
     size_t q = path.find('?');
     if (q != std::string::npos) path = path.substr(0, q);
-    if (path != cfg_.webhook_path_midtrans && path != cfg_.webhook_path_xendit) {
+    if (path != cfg_.webhook_path_midtrans && path != cfg_.webhook_path_xendit &&
+        path != cfg_.webhook_path_paypal && path != cfg_.webhook_path_stripe &&
+        path != cfg_.webhook_path_nowpayments) {
         respond(404);
         return;
     }

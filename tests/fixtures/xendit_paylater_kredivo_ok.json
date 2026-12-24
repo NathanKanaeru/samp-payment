@@ -1,0 +1,26 @@
+{
+  "business_id": "5f27a14a9bf05c73dd040bc8",
+  "reference_id": "samp-pay-test-kredivo-0001",
+  "payment_request_id": "pr-11111111-2222-4333-8444-55555555555b",
+  "type": "PAY",
+  "country": "ID",
+  "currency": "IDR",
+  "request_amount": 300000,
+  "capture_method": "AUTOMATIC",
+  "channel_code": "KREDIVO",
+  "channel_properties": {
+    "success_return_url": "https://example.com/payment/success",
+    "failure_return_url": "https://example.com/payment/cancel",
+    "mobile_number": "+6281234567890"
+  },
+  "created": "2026-12-24T07:05:00Z",
+  "updated": "2026-12-24T07:05:00Z",
+  "actions": [
+    {
+      "type": "REDIRECT_CUSTOMER",
+      "descriptor": "WEB_URL",
+      "value": "https://checkout.xendit.co/web/paylater/kredivo/def456"
+    }
+  ],
+  "status": "REQUIRES_ACTION"
+}

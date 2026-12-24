@@ -1,0 +1,19 @@
+{
+  "actually_paid": 0.00012345,
+  "actually_paid_at_fiat": 10.5,
+  "created_at": "2026-12-24T11:40:00.000Z",
+  "order_description": "Donasi server",
+  "order_id": "QRIS-TEST-NOWPAYMENTS-0001",
+  "outcome_amount": 10.42,
+  "outcome_currency": "usd",
+  "pay_address": "bc1qar0srrr7xfkvy5l643lydnw9re59gtzzwf5mdq",
+  "pay_amount": 0.00012345,
+  "pay_currency": "btc",
+  "payin_hash": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "payment_id": 5745454081,
+  "payment_status": "finished",
+  "price_amount": 10.5,
+  "price_currency": "usd",
+  "purchase_id": "5837122679",
+  "updated_at": "2026-12-24T11:52:31.000Z"
+}

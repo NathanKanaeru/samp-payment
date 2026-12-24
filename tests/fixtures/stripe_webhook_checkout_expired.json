@@ -1,0 +1,42 @@
+{
+  "api_version": "2024-11-20.acacia",
+  "created": 1766599200,
+  "data": {
+    "object": {
+      "amount_subtotal": 1050,
+      "amount_total": 1050,
+      "cancel_url": "https://example.com/payment/cancel",
+      "client_reference_id": "QRIS-TEST-STRIPE-0002",
+      "created": 1766595600,
+      "currency": "usd",
+      "customer": null,
+      "customer_email": null,
+      "expires_at": 1766599200,
+      "id": "cs_test_b2C3d4E5f6G7h8I9j0K1l2M3n4O5p6Q7r8S9t0U1v2W3x4Y5z6A7",
+      "livemode": false,
+      "metadata": {
+        "order_id": "QRIS-TEST-STRIPE-0002",
+        "reference": "PlayerTwo"
+      },
+      "mode": "payment",
+      "object": "checkout.session",
+      "payment_intent": null,
+      "payment_method_types": [
+        "card"
+      ],
+      "payment_status": "unpaid",
+      "status": "expired",
+      "success_url": "https://example.com/payment/success?session_id={CHECKOUT_SESSION_ID}",
+      "url": null
+    }
+  },
+  "id": "evt_1QaBcDeFgHiJkLmNoPqRsTuW",
+  "livemode": false,
+  "object": "event",
+  "pending_webhooks": 1,
+  "request": {
+    "id": null,
+    "idempotency_key": null
+  },
+  "type": "checkout.session.expired"
+}

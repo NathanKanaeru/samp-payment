@@ -1,0 +1,107 @@
+{
+    "create_time": "2026-12-24T11:30:00Z",
+    "id": "5O190127TN364715T",
+    "links": [
+        {
+            "href": "https://api-m.sandbox.paypal.com/v2/checkout/orders/5O190127TN364715T",
+            "method": "GET",
+            "rel": "self"
+        }
+    ],
+    "payer": {
+        "address": {
+            "country_code": "US"
+        },
+        "email_address": "buyer@example.com",
+        "name": {
+            "given_name": "John",
+            "surname": "Doe"
+        },
+        "payer_id": "QYR5Z8XDVJNXQ"
+    },
+    "payment_source": {
+        "paypal": {
+            "account_id": "QYR5Z8XDVJNXQ",
+            "account_status": "VERIFIED",
+            "address": {
+                "country_code": "US"
+            },
+            "email_address": "buyer@example.com",
+            "name": {
+                "given_name": "John",
+                "surname": "Doe"
+            }
+        }
+    },
+    "purchase_units": [
+        {
+            "amount": {
+                "currency_code": "USD",
+                "value": "10.50"
+            },
+            "custom_id": "farhan",
+            "description": "Donasi server",
+            "payee": {
+                "email_address": "merchant@example.com",
+                "merchant_id": "2J6QB8YJQSJRJ"
+            },
+            "payments": {
+                "captures": [
+                    {
+                        "amount": {
+                            "currency_code": "USD",
+                            "value": "10.50"
+                        },
+                        "create_time": "2026-12-24T11:31:00Z",
+                        "custom_id": "farhan",
+                        "final_capture": true,
+                        "id": "2GG279541U471931P",
+                        "links": [
+                            {
+                                "href": "https://api-m.sandbox.paypal.com/v2/payments/captures/2GG279541U471931P",
+                                "method": "GET",
+                                "rel": "self"
+                            },
+                            {
+                                "href": "https://api-m.sandbox.paypal.com/v2/payments/captures/2GG279541U471931P/refund",
+                                "method": "POST",
+                                "rel": "refund"
+                            },
+                            {
+                                "href": "https://api-m.sandbox.paypal.com/v2/checkout/orders/5O190127TN364715T",
+                                "method": "GET",
+                                "rel": "up"
+                            }
+                        ],
+                        "seller_protection": {
+                            "dispute_categories": [
+                                "ITEM_NOT_RECEIVED",
+                                "UNAUTHORIZED_TRANSACTION"
+                            ],
+                            "status": "ELIGIBLE"
+                        },
+                        "seller_receivable_breakdown": {
+                            "gross_amount": {
+                                "currency_code": "USD",
+                                "value": "10.50"
+                            },
+                            "net_amount": {
+                                "currency_code": "USD",
+                                "value": "9.74"
+                            },
+                            "paypal_fee": {
+                                "currency_code": "USD",
+                                "value": "0.76"
+                            }
+                        },
+                        "status": "COMPLETED",
+                        "update_time": "2026-12-24T11:31:00Z"
+                    }
+                ]
+            },
+            "reference_id": "PAY-20261224-0001"
+        }
+    ],
+    "status": "COMPLETED",
+    "update_time": "2026-12-24T11:31:00Z"
+}

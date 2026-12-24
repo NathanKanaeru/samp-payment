@@ -1,0 +1,17 @@
+{
+  "status_code": "201",
+  "status_message": "Success, Credit Card transaction is created",
+  "transaction_id": "47df99ca-f997-41bd-864e-8598ccf2fc27",
+  "order_id": "PAY-TEST-CARD-3DS",
+  "merchant_id": "G812785002",
+  "gross_amount": "44000.00",
+  "currency": "IDR",
+  "payment_type": "credit_card",
+  "transaction_time": "2020-01-09 17:58:00",
+  "transaction_status": "pending",
+  "fraud_status": "accept",
+  "redirect_url": "https://api.sandbox.midtrans.com/v2/token/rba/redirect/48111111-1114-47df99ca-f997-41bd-864e-8598ccf2fc27",
+  "masked_card": "48111111-1114",
+  "bank": "bca",
+  "card_type": "credit"
+}

@@ -1,0 +1,16 @@
+{
+  "status_code": "201",
+  "status_message": "Success, cstore transaction is successful",
+  "transaction_id": "d615df87-c96f-4f5c-9d35-2d740d54c1a9",
+  "order_id": "PAY-TEST-CSTORE-ALFAMART",
+  "merchant_id": "G812785002",
+  "gross_amount": "44000.00",
+  "currency": "IDR",
+  "payment_type": "cstore",
+  "transaction_time": "2020-01-09 15:16:19",
+  "transaction_status": "pending",
+  "fraud_status": "accept",
+  "payment_code": "8127740588870520",
+  "store": "alfamart",
+  "expiry_time": "2020-01-10 15:16:19"
+}

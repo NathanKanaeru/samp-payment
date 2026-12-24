@@ -1,0 +1,15 @@
+{
+  "status_code": "201",
+  "status_message": "Success, Akulaku transaction is created",
+  "transaction_id": "fa05cba0-8ea3-4e46-a2b1-daea2a01785c",
+  "order_id": "PAY-TEST-AKULAKU",
+  "redirect_url": "https://api.sandbox.midtrans.com/v2/akulaku/redirect/fa05cba0-8ea3-4e46-a2b1-daea2a01785c",
+  "merchant_id": "G812785002",
+  "gross_amount": "44000.00",
+  "currency": "IDR",
+  "payment_type": "akulaku",
+  "transaction_time": "2020-01-09 17:58:00",
+  "transaction_status": "pending",
+  "fraud_status": "accept",
+  "expiry_time": "2020-01-09 19:58:00"
+}

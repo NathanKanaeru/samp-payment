@@ -1,0 +1,15 @@
+{
+  "status_code": "201",
+  "status_message": "Success, PERMATA VA transaction is successful",
+  "transaction_id": "035ca76c-b814-4264-9e63-68142351df83",
+  "order_id": "PAY-TEST-VA-PERMATA",
+  "gross_amount": "44000.00",
+  "currency": "IDR",
+  "payment_type": "bank_transfer",
+  "transaction_time": "2019-10-23 16:36:49",
+  "transaction_status": "pending",
+  "fraud_status": "accept",
+  "permata_va_number": "850003072869607",
+  "merchant_id": "G812785002",
+  "expiry_time": "2019-10-24 16:36:49"
+}

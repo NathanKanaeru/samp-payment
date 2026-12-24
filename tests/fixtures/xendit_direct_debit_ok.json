@@ -1,0 +1,22 @@
+{
+  "business_id": "5f27a14a9bf05c73dd040bc8",
+  "reference_id": "samp-pay-test-dd-0001",
+  "payment_request_id": "pr-11111111-2222-4333-8444-55555555555c",
+  "payment_token_id": "pt-33333333-4444-4555-8666-777777777777",
+  "latest_payment_id": "py-44444444-5555-4666-8777-888888888888",
+  "type": "PAY",
+  "country": "ID",
+  "currency": "IDR",
+  "request_amount": 75000,
+  "capture_method": "AUTOMATIC",
+  "channel_code": "BRI_DIRECT_DEBIT",
+  "channel_properties": {
+    "account_mobile_number": "+6281234567890",
+    "success_return_url": "https://example.com/payment/success",
+    "failure_return_url": "https://example.com/payment/cancel"
+  },
+  "created": "2026-12-24T07:05:00Z",
+  "updated": "2026-12-24T07:05:00Z",
+  "actions": [],
+  "status": "SUCCEEDED"
+}

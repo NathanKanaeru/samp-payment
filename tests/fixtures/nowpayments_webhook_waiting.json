@@ -1,0 +1,17 @@
+{
+  "actually_paid": 0,
+  "created_at": "2026-12-24T11:41:00.000Z",
+  "order_description": "Donasi server",
+  "order_id": "QRIS-TEST-NOWPAYMENTS-0002",
+  "outcome_amount": 9950,
+  "outcome_currency": "idr",
+  "pay_address": "TNPeeYDzb7Rnd1kht4DbWbVwnkZV2iJwQe",
+  "pay_amount": 0.61,
+  "pay_currency": "usdttrc20",
+  "payment_id": 5745454082,
+  "payment_status": "waiting",
+  "price_amount": 10000,
+  "price_currency": "idr",
+  "purchase_id": "5837122680",
+  "updated_at": "2026-12-24T11:41:00.000Z"
+}

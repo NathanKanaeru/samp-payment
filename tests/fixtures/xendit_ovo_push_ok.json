@@ -1,0 +1,20 @@
+{
+  "business_id": "5f27a14a9bf05c73dd040bc8",
+  "reference_id": "samp-pay-test-ovo-0001",
+  "payment_request_id": "pr-11111111-2222-4333-8444-555555555558",
+  "type": "PAY",
+  "country": "ID",
+  "currency": "IDR",
+  "request_amount": 25000,
+  "capture_method": "AUTOMATIC",
+  "channel_code": "OVO",
+  "channel_properties": {
+    "mobile_number": "+6281234567890",
+    "success_return_url": "https://example.com/payment/success",
+    "failure_return_url": "https://example.com/payment/cancel"
+  },
+  "created": "2026-12-24T07:05:00Z",
+  "updated": "2026-12-24T07:05:00Z",
+  "actions": [],
+  "status": "REQUIRES_ACTION"
+}

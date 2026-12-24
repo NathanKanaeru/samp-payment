@@ -1,0 +1,28 @@
+{
+  "business_id": "5f27a14a9bf05c73dd040bc8",
+  "reference_id": "samp-pay-test-va-0001",
+  "payment_request_id": "pr-11111111-2222-4333-8444-555555555556",
+  "type": "PAY",
+  "country": "ID",
+  "currency": "IDR",
+  "request_amount": 50000,
+  "capture_method": "AUTOMATIC",
+  "channel_code": "BCA_VIRTUAL_ACCOUNT",
+  "channel_properties": {
+    "display_name": "Ahmad Gunawan",
+    "customer_name": "Ahmad Gunawan",
+    "virtual_account_number": "38165081234567890",
+    "expires_at": "2026-12-25T07:05:00Z"
+  },
+  "description": "Donasi server",
+  "created": "2026-12-24T07:05:00Z",
+  "updated": "2026-12-24T07:05:00Z",
+  "actions": [
+    {
+      "type": "PRESENT_TO_CUSTOMER",
+      "descriptor": "VIRTUAL_ACCOUNT_NUMBER",
+      "value": "38165081234567890"
+    }
+  ],
+  "status": "REQUIRES_ACTION"
+}

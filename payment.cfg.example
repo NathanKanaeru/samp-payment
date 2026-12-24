@@ -1,0 +1,90 @@
+# =====================================================================
+# Contoh konfigurasi plugin samp-qris.
+#
+# Cara pakai: salin file ini menjadi "qris.cfg" di folder server
+# (sejajar dengan server.cfg / config.json open.mp), lalu isi key
+# milikmu sendiri.
+#
+# PERINGATAN: file qris.cfg asli berisi server key / secret key.
+# JANGAN commit qris.cfg ke git, jangan unggah ke repo publik, dan
+# jangan bagikan ke siapa pun. File ini (qris.cfg.example) sengaja
+# kosong dari key asli dan aman masuk repo.
+# =====================================================================
+
+# Provider pembayaran aktif: midtrans atau xendit.
+provider=midtrans
+
+# --- Midtrans ---------------------------------------------------------
+# Server Key dari dashboard Midtrans (Settings > Access Keys).
+# Key sandbox diawali "SB-Mid-server-", key production "Mid-server-".
+midtrans_server_key=
+
+# 0 = sandbox (uji coba, uang tidak nyata), 1 = production (uang nyata).
+midtrans_production=0
+
+# Acquirer QRIS yang diminta ke Midtrans, mis. gopay atau airpay shopee.
+midtrans_acquirer=gopay
+
+# --- Xendit -----------------------------------------------------------
+# Secret API Key dari dashboard Xendit (Settings > Developers > API Keys).
+xendit_secret_key=
+
+# Callback Verification Token dari dashboard Xendit
+# (Settings > Developers > Webhooks), dipakai memverifikasi webhook.
+xendit_callback_token=
+
+# --- Webhook ----------------------------------------------------------
+# Alamat bind server webhook lokal plugin. Biarkan 127.0.0.1 bila
+# reverse proxy (nginx/Caddy) yang meneruskan dari internet; jangan
+# bind 0.0.0.0 tanpa perlindungan tambahan.
+webhook_bind=127.0.0.1
+
+# Port server webhook lokal. Pastikan tidak bentrok dengan port lain
+# dan TIDAK terbuka langsung ke internet bila memakai reverse proxy.
+webhook_port=7780
+
+# Path webhook yang didaftarkan di dashboard masing-masing provider,
+# mis. https://domainmu.example/qris/midtrans
+webhook_path_midtrans=/qris/midtrans
+webhook_path_xendit=/qris/xendit
+
+# --- Polling & kedaluwarsa --------------------------------------------
+# Cadangan bila webhook tidak sampai: plugin menanyakan status
+# transaksi ke provider tiap sekian detik.
+poll_interval_seconds=15
+
+# Umur bawaan kode QRIS sebelum kedaluwarsa, dalam detik (900 = 15 menit).
+default_expiry_seconds=900
+
+# --- PayPal (Orders API v2) -------------------------------------------
+# developer.paypal.com > Apps & Credentials (Sandbox / Live terpisah).
+paypal_client_id=
+paypal_client_secret=
+# Webhook ID dari subscription webhook di app yang sama; URL webhook:
+# https://domainmu.example/payment/paypal
+paypal_webhook_id=
+paypal_production=0
+
+# --- Stripe (Checkout hosted) -----------------------------------------
+# dashboard.stripe.com > Developers > API keys (sk_test_... / sk_live_...)
+stripe_secret_key=
+# Signing secret endpoint webhook (whsec_...), URL:
+# https://domainmu.example/payment/stripe
+stripe_webhook_secret=
+# Kosong = semua metode yang aktif di akun/dashboard Stripe.
+# Isi daftar koma untuk membatasi, mis. card,link,grabpay
+stripe_payment_method_types=
+
+# --- NOWPayments (crypto) ---------------------------------------------
+nowpayments_api_key=
+nowpayments_ipn_secret=
+
+# --- Halaman return hosted checkout -----------------------------------
+# Halaman statis milikmu yang dituju pemain sesudah bayar/batal.
+checkout_success_url=https://example.com/payment/success
+checkout_cancel_url=https://example.com/payment/cancel
+
+# Path webhook provider baru (sesuaikan dengan yang didaftarkan):
+webhook_path_paypal=/payment/paypal
+webhook_path_stripe=/payment/stripe
+webhook_path_nowpayments=/payment/nowpayments
