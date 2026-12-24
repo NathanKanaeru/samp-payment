@@ -1,26 +1,28 @@
-#!/usr/bin/env python3
-"""Bukti akurasi scan QR textdraw samp-qris (simulasi render + decode nyata).
+"""Bukti akurasi scan QR textdraw samp-qris (simulasi render + decode).
 
-Merender matriks QR persis seperti yang digambar qris_textdraw.inc di layar
-pemain, lalu men-decode hasilnya dengan ZXing (decoder QR nyata):
+Desain yang disimulasikan = desain qris_textdraw.inc saat ini:
+  * panel putih + quiet zone 4 modul, lebar panel 280 unit canvas
+    640x448, pitch vertikal = pitch horizontal * 1.244 (kompensasi
+    stretch canvas ke layar 16:9),
+  * tiap run horizontal modul hitam = satu box textdraw hitam persis
+    selebar run dan setinggi satu pitch vertikal.
 
-  * 1 baris QR = 3 salinan textdraw string yang sama, offset X
-    -0.32 / 0 / +0.32 pitch modul (glyph 'I' font 2, tinta diasumsi
-    0.35-0.60 lebar advance; 1 salinan saja = garis vertikal, gagal decode).
-  * pitch_y = pitch_x * 1.244 (kompensasi canvas 640x448 yang diregangkan
-    ke layar 16:9), tinta vertikal 1.05x pitch_y (sedikit overlap).
-  * Panel 320 unit (setengah lebar canvas) di resolusi umum, termasuk
-    simulasi foto layar: blur Gaussian 0.8px + noise + rotasi 2 derajat.
+Render di beberapa resolusi layar, bersih dan simulasi foto (blur +
+noise + rotasi 2 derajat), lalu decode dengan ZXing: harus persis
+payload aslinya.
 
-Yang TIDAK dibuktikan skrip ini: bentuk tinta glyph 'I' font 2 yang
-sebenarnya di client GTA (fonts.txd tidak tersedia di workspace). Karena
-itu lebar tinta divariasikan 0.35-0.60 dan tinggi tinta 0.93-1.07 pitch:
-desain harus lolos di seluruh rentang masuk akal itu, bukan satu titik.
+Catatan sejarah: desain sebelumnya (1 baris QR = 3 salinan glyph 'I'
+font 2) lolos simulasi ini tetapi GAGAL di client mobile asli
+(kelompok baris tidak ter-render). Desain box ini terverifikasi di
+client asli DjavaLauncher/samptest 1920x1080 pada 2026-12-24:
+screenshot decode ZXing persis payload 245 char, 0/2401 pusat modul
+salah. Skrip ini menjaga geometri desainnya tetap ter-decode.
 
 Butuh: pip install segno zxing-cpp pillow
 Jalankan: python3 tests/qr_render_sim.py
 Exit 0 bila semua kasus wajib lolos decode persis payload aslinya.
 """
+
 import random
 import sys
 
@@ -28,52 +30,71 @@ import segno
 import zxingcpp
 from PIL import Image, ImageDraw, ImageFilter
 
-# Payload EMV contoh 217 char (bentuk qr_string Midtrans), QR versi 7.
 PAYLOAD = (
-    "00020101021226670016COM.GO-JEK.WWW01189360091432012345670210G1234567890303UME"
-    "51440014ID.CO.QRIS.WWW0215ID20200123456780303UME5204541453033605405100005802ID"
-    "5914TOKO%20CONTOH%20ABC6007JAKARTA61051011062070703A016304ABCD"
+    "00020101021226670016COM.GO-JEK.WWW011893600914309876543210211"
+    "5204541453033605802ID5913TOKO CONTOH6007JAKARTA61051011062070703"
+    "A016304" + "A" * 113
 )
+assert len(PAYLOAD) == 245, len(PAYLOAD)
+
+PANEL_UNITS = 280.0
+PITCH_Y_RATIO = 1.244
 QUIET = 4
-PANEL_UNITS = 320.0
-PITCH_Y_FACTOR = 1.244  # kompensasi aspect 16:9, lihat qris_textdraw.inc
-COPY_OFFSETS = (-0.32, 0.0, 0.32)
 
 
-def matrix_of(payload):
-    qr = segno.make(payload, error="l", boost_error=False)
-    return [list(row) for row in qr.matrix], qr.version
+def matrix(payload):
+    qr = segno.make(payload, error="l", boost_error=False, mask=0)
+    return [list(row) for row in qr.matrix]
 
 
-def render(matrix, pitch_x, pitch_y, ink_w, ink_h, copies=COPY_OFFSETS,
-           blur=0.0, noise=0, rotate=0.0, seed=1):
-    n = len(matrix)
-    width = int((n + 2 * QUIET) * pitch_x) + 8
-    height = int((n + 2 * QUIET) * pitch_y) + 8
-    img = Image.new("L", (width, height), 255)
-    draw = ImageDraw.Draw(img)
-    for offset in copies:
-        for r in range(n):
-            for c in range(n):
-                if not matrix[r][c]:
-                    continue
-                x0 = (c + QUIET) * pitch_x + pitch_x * (1 - ink_w) / 2 + offset * pitch_x + 4
-                y0 = (r + QUIET) * pitch_y + pitch_y * (1 - ink_h) / 2 + 4
-                draw.rectangle(
-                    [x0, y0, x0 + pitch_x * ink_w - 1, y0 + pitch_y * ink_h - 1],
-                    fill=0,
-                )
-    if blur:
-        img = img.filter(ImageFilter.GaussianBlur(blur))
-    if noise:
-        rnd = random.Random(seed)
-        px = img.load()
-        for _ in range(noise):
-            x, y = rnd.randrange(width), rnd.randrange(height)
-            px[x, y] = max(0, min(255, px[x, y] + rnd.randint(-60, 60)))
-    if rotate:
-        img = img.rotate(rotate, expand=True, fillcolor=255)
-    return img
+def render(mat, screen_w, screen_h):
+    """Render panel+box runs seperti client: canvas 640x448 di-stretch
+    ke resolusi layar, panel di tengah."""
+    n = len(mat)
+    modules = n + 2 * QUIET
+    pitch_x = PANEL_UNITS / modules
+    pitch_y = pitch_x * PITCH_Y_RATIO
+    left = 320.0 - PANEL_UNITS / 2.0
+    top = 224.0 - modules * pitch_y / 2.0
+    sx = screen_w / 640.0
+    sy = screen_h / 448.0
+    img = Image.new("RGB", (screen_w, screen_h), (70, 130, 180))
+    d = ImageDraw.Draw(img)
+    d.rectangle(
+        [left * sx, top * sy, (left + PANEL_UNITS) * sx,
+         (top + modules * pitch_y) * sy],
+        fill=(255, 255, 255),
+    )
+    runs = 0
+    for r in range(n):
+        c = 0
+        while c < n:
+            if mat[r][c]:
+                start = c
+                while c < n and mat[r][c]:
+                    c += 1
+                x0 = (left + (QUIET + start) * pitch_x) * sx
+                x1 = (left + (QUIET + c) * pitch_x) * sx
+                y0 = (top + (QUIET + r) * pitch_y) * sy
+                y1 = (top + (QUIET + r + 1) * pitch_y) * sy
+                d.rectangle([x0, y0, x1, y1], fill=(0, 0, 0))
+                runs += 1
+            else:
+                c += 1
+    return img, runs
+
+
+def photo(img):
+    rng = random.Random(42)
+    out = img.rotate(2.0, resample=Image.BILINEAR, fillcolor=(70, 130, 180))
+    out = out.filter(ImageFilter.GaussianBlur(1.2))
+    px = out.load()
+    for _ in range(out.width * out.height // 60):
+        x = rng.randrange(out.width)
+        y = rng.randrange(out.height)
+        v = rng.randrange(256)
+        px[x, y] = (v, v, v)
+    return out
 
 
 def decodes(img, payload):
@@ -81,48 +102,19 @@ def decodes(img, payload):
 
 
 def main():
-    matrix, version = matrix_of(PAYLOAD)
-    n = len(matrix)
-    print(f"payload {len(PAYLOAD)} char -> QR versi {version}, {n} modul/sisi")
-    failures = []
-
-    resolutions = [
-        (1920, 1080, "1920x1080"),
-        (2560, 1440, "2560x1440"),
-        (1366, 768, "1366x768"),
-        (1280, 720, "1280x720"),
-        (1024, 768, "1024x768 (4:3)"),
-        (800, 600, "800x600 (4:3)"),
-    ]
-    # Kasus wajib: tinta dalam rentang desain, bersih + simulasi foto.
-    for width, height, label in resolutions:
-        pitch_x = PANEL_UNITS / (n + 2 * QUIET) * (width / 640)
-        pitch_y = PANEL_UNITS / (n + 2 * QUIET) * PITCH_Y_FACTOR * (height / 448)
-        for ink_w in (0.35, 0.40, 0.45, 0.50, 0.60):
-            for ink_h in (1.0, 1.05):
-                clean = decodes(render(matrix, pitch_x, pitch_y, ink_w, ink_h), PAYLOAD)
-                photo = decodes(
-                    render(matrix, pitch_x, pitch_y, ink_w, ink_h,
-                           blur=0.8, noise=3000, rotate=2.0),
-                    PAYLOAD,
-                )
-                status = "OK " if clean and photo else "GAGAL"
-                if not (clean and photo):
-                    failures.append(f"{label} ink_w={ink_w} ink_h={ink_h}")
-                print(f"{status} {label} pitch {pitch_x:.1f}x{pitch_y:.1f}px "
-                      f"tinta {ink_w:.2f}x{ink_h:.2f} bersih={clean} foto={photo}")
-
-    # Kontrol negatif: 1 salinan saja memang harus gagal (alasan desain 3x).
-    pitch_x = PANEL_UNITS / (n + 2 * QUIET) * 3
-    pitch_y = PANEL_UNITS / (n + 2 * QUIET) * PITCH_Y_FACTOR * (1080 / 448)
-    single = decodes(render(matrix, pitch_x, pitch_y, 0.45, 1.05, copies=(0.0,)), PAYLOAD)
-    print(f"kontrol 1 salinan tinta 0.45 di 1080p decode={single} (diharapkan False)")
-
-    if failures:
-        print(f"\n{len(failures)} kasus wajib GAGAL: {failures}")
-        return 1
-    print("\nSemua kasus wajib lolos decode persis payload.")
-    return 0
+    mat = matrix(PAYLOAD)
+    print(f"payload {len(PAYLOAD)} char, QR {len(mat)} modul")
+    ok = True
+    for w, h in [(800, 600), (1024, 768), (1280, 720), (1366, 768),
+                 (1920, 1080), (2560, 1440)]:
+        img, runs = render(mat, w, h)
+        clean = decodes(img, PAYLOAD)
+        foto = decodes(photo(img), PAYLOAD)
+        print(f"{w}x{h}: runs={runs} bersih={clean} foto={foto}")
+        ok = ok and clean and foto
+    print("Semua kasus lolos decode persis payload." if ok
+          else "ADA KASUS GAGAL DECODE")
+    return 0 if ok else 1
 
 
 if __name__ == "__main__":

@@ -63,15 +63,19 @@ Provider research notes: [docs/PROVIDER-RESEARCH.md](docs/PROVIDER-RESEARCH.md).
   Either may be empty depending on provider, so handle both.
 - **In-game QR textdraw.** The plugin embeds a QR encoder (Nayuki
   qrcodegen, EC level L) and exposes the module matrix row by row;
-  `pawno/include/qris_textdraw.inc` renders it as player textdraws so
-  the player scans the QR straight off the screen with a second
-  phone/e-wallet instead of typing a URL. One QR row is three offset
-  copies of a glyph row (a single copy renders as vertical stripes and
-  does not decode — see `tests/qr_render_sim.py`, which renders the
-  design faithfully and decodes it with ZXing across resolutions and
-  glyph-ink assumptions). A 245-char payload is QR version 8
-  (49 modules, 151 textdraws); display is capped at version 11
-  (61 modules, 187 textdraws, under the 256 player-textdraw limit).
+  `pawno/include/qris_textdraw.inc` renders it as textdraws so the
+  player scans the QR straight off the screen with a second
+  phone/e-wallet instead of typing a URL. Every horizontal run of
+  black modules is one global box textdraw over a white panel, shown
+  only to the paying player. A 245-char payload is QR version 8
+  (49 modules, ~660 textdraws); display is capped at version 11
+  (61 modules). Because the draws come from the 2048 global pool,
+  only about 3 QR panels fit server-wide at the same time — the show
+  call returns 0 (and cleans up) when the pool runs out, so keep the
+  QR image URL as a fallback. Verified 2026-12-24 in a real client
+  (DjavaLauncher/samptest on a phone, 1920x1080): the screenshot
+  decodes with ZXing to the exact 245-char payload, every module
+  centre sampling correctly.
 - Amounts are whole Indonesian rupiah (IDR), validated to
   `QRIS_MIN_AMOUNT` (1,500) .. `QRIS_MAX_AMOUNT` (10,000,000).
 
@@ -292,9 +296,10 @@ optional countdown in seconds. The panel auto-hides when the invoice is
 paid/expires/fails or the player disconnects; `QRIS_HideQRTextDraw`
 hides it manually and is safe to call repeatedly.
 `QRIS_ShowTextQRTextDraw(playerid, text[], ...)` renders arbitrary
-text the same way. Calibration constants (glyph ink fraction, copy
-offset, 16:9 pitch compensation) are documented `#define`s at the top
-of the include. Keep sending the QR image URL in chat as a fallback.
+text the same way. Calibration constants (box line height, 16:9 pitch
+compensation) are documented `#define`s at the top of the include.
+Keep sending the QR image URL in chat as a fallback (the global
+textdraw pool only fits ~3 panels at once).
 
 ### Providers
 
@@ -478,19 +483,15 @@ live provider tests; see
   production.
 - **Windows is not live-tested.** The Win32 build exists, but it has
   not been run on a live SA-MP/open.mp Windows server yet.
-- **QR textdraw scan accuracy is simulation-proven, not yet
-  client-proven.** `tests/qr_render_sim.py` renders the exact textdraw
-  design (3 offset glyph copies per row, 16:9 pitch compensation) and
-  ZXing decodes it back to the exact payload at 800x600 through
-  2560x1440, including a photo simulation (blur, noise, 2° rotation),
-  for glyph ink widths 0.35-0.60 of the character advance. The real
-  font-2 `I` glyph shape in the GTA client was not available to
-  measure, so final calibration (`QRIS_TD_INK_FRACTION` and friends in
-  `qris_textdraw.inc`) still needs one real scan from a player's
-  screen; keep the chat URL fallback enabled until you have done that
-  on your server. The geometry is compensated for 16:9 screens; on
-  4:3 the modules render taller than wide, which decoders tolerate in
-  simulation but is not the design point.
+- **QR textdraw is client-proven on mobile, not yet on PC.** The
+  box-run rendering was verified 2026-12-24 in DjavaLauncher/samptest
+  on a real phone (1920x1080 screenshot, ZXing decode exact, 0/2401
+  module centres wrong). An earlier glyph-row design decoded in
+  simulation but whole row groups never rendered in that client, so
+  it was scrapped. PC client rendering and a physical camera scan of
+  the screen have not been tested yet; the geometry is compensated
+  for 16:9 screens (on 4:3 modules render taller than wide). The
+  global textdraw pool fits only ~3 panels at once server-wide.
 - **Cancel is live-proven (Midtrans); refund is not tested yet**, and refund success
   ultimately depends on the issuer: windows are short (Xendit QRIS
   refund validity is 7 days with per-issuer exceptions; Midtrans

@@ -508,16 +508,17 @@ sendiri — biaya final mengikuti akunmu.
   kedaluwarsa, body simulate) — itu sebabnya Langkah 5 tetap wajib
   untuk provider/jalur yang kamu pakai.
 - **Windows belum teruji live** di server SA-MP/open.mp sungguhan.
-- **QR textdraw in-game: terbukti di simulasi decode, belum scan
-  nyata dari layar pemain.** Desainnya (1 baris QR = 3 salinan glyph
-  offset) dirender setia lalu di-decode ZXing di
-  `tests/qr_render_sim.py`: lolos 800x600–2560x1440 termasuk simulasi
-  foto (blur/noise/rotasi) untuk lebar tinta glyph 0,35–0,60. Bentuk
-  tinta glyph asli di client GTA belum terukur, jadi lakukan satu scan
-  nyata dari layar pemainmu sebelum mengandalkan textdraw saja —
-  URL cadangan di chat jangan dimatikan. Panel minimal ~240 unit,
-  geometri dikompensasi layar 16:9, tampilan dibatasi QR versi 11
-  (61 modul, 187 textdraw dari limit 256/pemain).
+- **QR textdraw in-game: terbukti di client asli mobile.** Diuji
+  24 Des 2026 di DjavaLauncher/samptest cloud phone (1920x1080),
+  payload 245 char: screenshot-nya ter-decode ZXing persis, 0 dari
+  2401 pusat modul salah. Desainnya box textdraw per run modul hitam
+  (desain glyph per baris sebelumnya gagal di client mobile —
+  kelompok baris hilang — lalu dibuang). Batas: pool textdraw global
+  2048 hanya muat ±3 panel QR bersamaan se-server (panggilan tampil
+  mengembalikan 0 bila pool habis, jadi URL cadangan di chat tetap
+  kirim), panel minimal ~240 unit, geometri dikompensasi layar 16:9,
+  tampilan dibatasi QR versi 11 (61 modul). Client PC dan scan
+  kamera fisik ke layar belum teruji.
 - **Cancel terbukti live (Midtrans); refund belum teruji**; hasil refund
   akhir tergantung provider/issuer seperti di atas.
 - Nominal per invoice Rp1.500–Rp10.000.000.
