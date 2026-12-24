@@ -238,14 +238,23 @@ int Manager::CreatePayment(int playerid, int64_t amount_minor,
 }
 
 StatusResult Manager::FetchStatus(const Invoice& inv) {
+    StatusResult r;
     switch (inv.provider) {
-        case Provider::Midtrans: return MidtransGetStatus(cfg_, inv.order_id);
-        case Provider::Xendit: return XenditGetStatus(cfg_, inv.provider_ref, inv.method == Method::HostedCheckout);
-        case Provider::PayPal: return PayPalGetStatus(cfg_, inv);
-        case Provider::Stripe: return StripeGetStatus(cfg_, inv);
-        case Provider::NowPayments: return NowPaymentsGetStatus(cfg_, inv);
+        case Provider::Midtrans: r = MidtransGetStatus(cfg_, inv.order_id); break;
+        case Provider::Xendit: r = XenditGetStatus(cfg_, inv.provider_ref, inv.method == Method::HostedCheckout); break;
+        case Provider::PayPal: r = PayPalGetStatus(cfg_, inv); break;
+        case Provider::Stripe: r = StripeGetStatus(cfg_, inv); break;
+        case Provider::NowPayments: r = NowPaymentsGetStatus(cfg_, inv); break;
     }
-    return StatusResult{};
+    // Persist gateway ids learned from polling (e.g. Stripe
+    // payment_intent only exists after checkout completes) so refund
+    // works on the polling path, not only via webhooks.
+    if (r.success) {
+        store_.SetPaymentId(inv.id, r.payment_id);
+        store_.UpdateInstruction(inv.id, InstructionType::None, "", "", "",
+                                 r.capture_id);
+    }
+    return r;
 }
 
 void Manager::MaybeCapture(const Invoice& inv) {
@@ -311,9 +320,17 @@ bool Manager::RefundInvoice(int invoice_id, int64_t amount, const std::string& r
     if (!store_.Get(invoice_id, inv) || inv.status != Status::Paid) return false;
     if (amount < 0 || amount > inv.amount) return false;
     if (amount == 0) amount = inv.amount; // 0 = full refund (PAY_ API)
-    std::thread([this, inv, amount, reason]() {
+    std::thread([this, inv, amount, reason]() mutable {
         std::string error;
         bool ok = false;
+        // Stripe refund needs the payment_intent, which may not have
+        // been stored yet (e.g. paid detected before this build):
+        // refresh it from the gateway before giving up.
+        if (inv.provider == Provider::Stripe && inv.capture_id.empty()) {
+            FetchStatus(inv);
+            Invoice cur;
+            if (store_.Get(inv.id, cur)) inv = cur;
+        }
         switch (inv.provider) {
             case Provider::Midtrans:
                 ok = MidtransRefund(cfg_, inv.order_id, amount, reason, error); break;
