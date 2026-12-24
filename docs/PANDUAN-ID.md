@@ -513,10 +513,20 @@ sendiri — biaya final mengikuti akunmu.
   payload 245 char: screenshot-nya ter-decode ZXing persis, 0 dari
   2401 pusat modul salah. Desainnya box textdraw per run modul hitam
   (desain glyph per baris sebelumnya gagal di client mobile —
-  kelompok baris hilang — lalu dibuang). Batas: pool textdraw global
-  2048 hanya muat ±3 panel QR bersamaan se-server (panggilan tampil
-  mengembalikan 0 bila pool habis, jadi URL cadangan di chat tetap
-  kirim), panel minimal ~240 unit, geometri dikompensasi layar 16:9,
+  kelompok baris hilang — lalu dibuang). Karena pool textdraw global
+  2048 dipakai bersama gamemode kamu, sesi panel QR dibatasi:
+  bawaan hanya **1 panel tampil bersamaan** se-server
+  (`QRIS_TD_MAX_ACTIVE`, bisa diset 1-3 sebelum include
+  qris_textdraw), pemain lain masuk antrean FIFO dan panelnya
+  tampil otomatis sesudah sesi aktif selesai
+  (lunas/kedaluwarsa/gagal/disembunyikan/keluar); antrean
+  kedaluwarsa mengikuti invoice. Kalau pool tetap tidak cukup
+  (gamemode memakai sebagian besar 2048), panel parsial dibersihkan,
+  pemain dapat pesan error di chat, panggilan mengembalikan
+  `QRIS_TD_ERR_POOL` (-2) — kirim URL cadangan. Rekomendasi: biarkan
+  1 bila gamemode kamu textdraw-nya banyak; naikkan ke 2-3 hanya
+  bila kamu tahu sisa pool globalnya cukup (±664 per panel).
+  Panel minimal ~240 unit, geometri dikompensasi layar 16:9,
   tampilan dibatasi QR versi 11 (61 modul). Client PC dan scan
   kamera fisik ke layar belum teruji.
 - **Mode opsional samp-textdraw-streamer.** Pasang plugin
@@ -530,10 +540,11 @@ sendiri — biaya final mengikuti akunmu.
   panel yang tampil ter-decode persis dari screenshot client asli.
   **Tetapi batas panel tampil bersamaan tidak berubah**: panel yang
   sedang terlihat tetap memakai ±664 textdraw global asli, pool
-  terukur tepat 2048, jadi tetap maks ±3 panel bersamaan; panel
-  berikutnya gagal tampil, dibersihkan otomatis, panggilan
-  mengembalikan 0. Streamer membypass batas pembuatan, bukan batas
-  tampil bersamaan — URL cadangan tetap wajib.
+  terukur tepat 2048. Karena itu batas sesi `QRIS_TD_MAX_ACTIVE`
+  berlaku di kedua mode; panel yang tetap tidak muat dibersihkan
+  otomatis, pemain dapat pesan error, panggilan mengembalikan
+  `QRIS_TD_ERR_POOL`. Streamer membypass batas pembuatan, bukan
+  batas tampil bersamaan — URL cadangan tetap wajib.
 - **Cancel terbukti live (Midtrans); refund belum teruji**; hasil refund
   akhir tergantung provider/issuer seperti di atas.
 - Nominal per invoice Rp1.500–Rp10.000.000.

@@ -50,12 +50,23 @@
  * not go through the font glyph path and render completely.
  *
  * Cost / limits: rectangles are global textdraws because a QR needs
- * far more than the 256 player-textdraw limit. The global pool is
- * 2048 server-wide, so roughly 3-4 QR panels can be open at the same
- * time (fewer if your gamemode uses many global textdraws itself).
- * QRIS_ShowQRTextDraw() returns 0 and cleans up after itself when
- * the pool runs out, so always keep the QR image URL as a fallback.
- * QR versions above 11 (n > 61) are refused.
+ * far more than the 256 player-textdraw limit, and the global pool
+ * is 2048 server-wide - shared with your gamemode's own textdraws.
+ * So this include limits QR *sessions* instead of trying to outsmart
+ * the pool: at most QRIS_TD_MAX_ACTIVE panels (default 1, settable
+ * 1-3 before including this file) are on screen at the same time.
+ * While a session is active, further QRIS_ShowQRTextDraw() calls
+ * join a FIFO queue (one entry per player) and return
+ * QRIS_TD_QUEUED (-1); the panel appears automatically when the
+ * active session ends (paid / expired / failed / hidden /
+ * disconnect). Queue entries expire with their invoice.
+ *
+ * If the global pool still cannot fit a panel (your gamemode uses
+ * most of the 2048 itself), the partial panel is destroyed, the
+ * player gets a clear chat error, and the call returns
+ * QRIS_TD_ERR_POOL (-2) so the gamemode can send the QR image URL
+ * as fallback. Nothing is leaked and gamemode textdraws are never
+ * touched. QR versions above 11 (n > 61) are refused (return 0).
  *
  * Optional: samp-textdraw-streamer (nexquery) mode
  * ------------------------------------------------
@@ -79,13 +90,12 @@
  * and only materialise as real textdraws while shown to someone, so
  * creating panels is no longer pool-bound - but a panel that is
  * actually on screen still occupies ~660 real global textdraws for
- * as long as it is visible. The number of panels visible at the
- * same time therefore stays bounded by the 2048 global pool
- * (~3 QR panels), exactly as without the streamer. In streamer mode
- * this file verifies after showing that every rectangle really
- * materialised (DynamicTextDrawGetRealID); if the real pool ran out
- * mid-panel it destroys the partial panel and returns 0, same
- * contract as the plain mode.
+ * as long as it is visible. That is exactly why the session limit
+ * above exists in both modes. In streamer mode this file verifies
+ * after showing that every rectangle really materialised
+ * (DynamicTextDrawGetRealID); if the real pool ran out mid-panel it
+ * destroys the partial panel, messages the player, and returns
+ * QRIS_TD_ERR_POOL, same contract as the plain mode.
  *
  * All geometry constants below are calibration values for the 640x448
  * textdraw canvas; they are #defines so they can be adjusted if a
@@ -130,6 +140,48 @@
 #define QRIS_TD_MAX_MODULES    61
 #define QRIS_TD_PITCH_Y_RATIO  1.244
 #define QRIS_TD_BOX_LINE_H     7.25
+
+/*
+ * Session limit + queue (define before including this file to change)
+ * -------------------------------------------------------------------
+ * QRIS_TD_MAX_ACTIVE: QR panels allowed on screen at the same time,
+ *   server-wide. Default 1; values outside 1-3 are clamped. One
+ *   panel is ~660 global textdraws, so 1 leaves the rest of the
+ *   2048 pool to your gamemode; raise it only if you know your
+ *   gamemode's own global textdraw usage leaves room.
+ * QRIS_TD_QUEUE_MAX_WAIT: seconds a queued plain-text QR (no invoice
+ *   expiry) waits before it is dropped. Invoice QRs wait at most
+ *   until their invoice expiry.
+ * Return codes of QRIS_ShowQRTextDraw / QRIS_ShowTextQRTextDraw:
+ *   > 0                 panel shown, value = textdraws created
+ *   QRIS_TD_QUEUED (-1) queued behind the active session(s)
+ *   QRIS_TD_ERR_POOL(-2) global textdraw pool cannot fit the panel;
+ *                       player already got QRIS_TD_POOL_ERROR_MSG,
+ *                       send the QR image URL as fallback
+ *   0                   invalid request (no QR yet, QR too large,
+ *                       player not connected)
+ * Optional callbacks your gamemode may define (called if present):
+ *   OnQRISQRTextDrawShown(playerid, invoiceid, draws)
+ *   OnQRISQRTextDrawQueueExpired(playerid, invoiceid)
+ *   OnQRISQRTextDrawPoolError(playerid, invoiceid)
+ */
+#if !defined QRIS_TD_MAX_ACTIVE
+	#define QRIS_TD_MAX_ACTIVE 1
+#endif
+#if !defined QRIS_TD_QUEUE_MAX_WAIT
+	#define QRIS_TD_QUEUE_MAX_WAIT 900
+#endif
+#define QRIS_TD_QUEUED   (-1)
+#define QRIS_TD_ERR_POOL (-2)
+#if !defined QRIS_TD_POOL_ERROR_MSG
+	#define QRIS_TD_POOL_ERROR_MSG "[QRIS] Panel QR tidak bisa ditampilkan (textdraw server penuh). Pakai link QR cadangan yang dikirim sistem."
+#endif
+#if !defined QRIS_TD_QUEUED_MSG
+	#define QRIS_TD_QUEUED_MSG "[QRIS] Panel QR sedang dipakai pemain lain, kamu masuk antrean. QR tampil otomatis sesudah sesi aktif selesai."
+#endif
+#if !defined QRIS_TD_QUEUE_EXPIRED_MSG
+	#define QRIS_TD_QUEUE_EXPIRED_MSG "[QRIS] Antrean panel QR kedaluwarsa, pakai link QR cadangan yang dikirim sistem."
+#endif
 
 /*
  * Worst-case run budget: panel + title + hint + countdown plus runs.
@@ -187,11 +239,49 @@ enum E_QRIS_TD_STATE
 	E_QRIS_TD_INVOICE,                /* invoice shown, 0 = plain text */
 	E_QRIS_TD_SECONDS,                /* countdown seconds left */
 	E_QRIS_TD_TIMER,                  /* countdown timer id, 0 = none */
-	Text:E_QRIS_TD_COUNTDOWN          /* countdown textdraw */
+	Text:E_QRIS_TD_COUNTDOWN,         /* countdown textdraw */
+	bool:E_QRIS_TD_ACTIVE             /* counts as an active session */
 }
 
 static g_QRISTDState[MAX_PLAYERS][E_QRIS_TD_STATE];
 static Text:g_QRISTDDraws[MAX_PLAYERS][QRIS_TD_MAX_DRAWS];
+static g_QRISTDActivePanels;          /* panels on screen right now */
+
+/*
+ * FIFO queue: one entry per player. A queued request stores
+ * everything needed to render later; invoice entries expire with
+ * the invoice, plain-text entries after QRIS_TD_QUEUE_MAX_WAIT.
+ */
+enum E_QRIS_TD_QUEUE
+{
+	bool:E_QRIS_TD_Q_QUEUED,
+	E_QRIS_TD_Q_INVOICE,
+	E_QRIS_TD_Q_EXPIRY,               /* original expiry seconds */
+	E_QRIS_TD_Q_DEADLINE,             /* GetTickCount() deadline */
+	E_QRIS_TD_Q_SEQ,                  /* FIFO order */
+	Float:E_QRIS_TD_Q_X,
+	Float:E_QRIS_TD_Q_Y,
+	Float:E_QRIS_TD_Q_SIZE
+}
+
+static g_QRISTDQueue[MAX_PLAYERS][E_QRIS_TD_QUEUE];
+static g_QRISTDQueueText[MAX_PLAYERS][320];
+static g_QRISTDQueueTitle[MAX_PLAYERS][64];
+static g_QRISTDQueueHint[MAX_PLAYERS][64];
+static g_QRISTDQueueSeq;
+static g_QRISTDQueueTimer;            /* 1s queue timer, 0 = none */
+static bool:g_QRISTDPromoting;        /* re-entrancy guard */
+
+/* Optional gamemode callbacks (called via CallLocalFunction). */
+forward OnQRISQRTextDrawShown(playerid, invoiceid, draws);
+forward OnQRISQRTextDrawQueueExpired(playerid, invoiceid);
+forward OnQRISQRTextDrawPoolError(playerid, invoiceid);
+
+/* Defined below; declared here for the queue/hide code. */
+forward QRIS_TD_Render(playerid, invoiceid, const text[],
+	const title[], const hint[], Float:x, Float:y, Float:size,
+	expiry_seconds);
+forward QRIS_TD_QueueTick();
 
 /* ------------------------------------------------------------------ */
 /* Small helpers                                                       */
@@ -276,24 +366,220 @@ static stock QRIS_TD_Finish(playerid, Text:td, font, Float:letterX,
 }
 
 /* ------------------------------------------------------------------ */
+/* Session limit + queue helpers                                       */
+/* ------------------------------------------------------------------ */
+
+/* QRIS_TD_MAX_ACTIVE clamped to the supported 1-3 range. */
+static stock QRIS_TD_MaxActive()
+{
+	new maxActive = QRIS_TD_MAX_ACTIVE;
+	if (maxActive < 1)
+	{
+		maxActive = 1;
+	}
+	if (maxActive > 3)
+	{
+		maxActive = 3;
+	}
+	return maxActive;
+}
+
+static stock QRIS_TD_Notify(playerid, const message[])
+{
+	if (message[0] != '\0' && IsPlayerConnected(playerid))
+	{
+		SendClientMessage(playerid, 0xFF5252FF, message);
+	}
+	return 1;
+}
+
+static stock QRIS_TD_ClearQueue(playerid)
+{
+	new bool:wasQueued = g_QRISTDQueue[playerid][E_QRIS_TD_Q_QUEUED];
+	g_QRISTDQueue[playerid][E_QRIS_TD_Q_QUEUED] = false;
+	g_QRISTDQueue[playerid][E_QRIS_TD_Q_INVOICE] = 0;
+	g_QRISTDQueueText[playerid][0] = '\0';
+	return wasQueued;
+}
+
+static stock QRIS_TD_QueueCount()
+{
+	new count = 0;
+	for (new i = 0; i < MAX_PLAYERS; i++)
+	{
+		if (g_QRISTDQueue[i][E_QRIS_TD_Q_QUEUED])
+		{
+			count++;
+		}
+	}
+	return count;
+}
+
+static stock QRIS_TD_EnsureQueueTimer()
+{
+	if (g_QRISTDQueueTimer == 0 && QRIS_TD_QueueCount() > 0)
+	{
+		g_QRISTDQueueTimer = SetTimer("QRIS_TD_QueueTick", 1000, true);
+	}
+	return 1;
+}
+
+/*
+ * Park a show request in the player's queue slot (replacing any
+ * older queued request of theirs, keeping the original FIFO place).
+ */
+static stock QRIS_TD_Enqueue(playerid, invoiceid, const text[],
+	const title[], const hint[], Float:x, Float:y, Float:size,
+	expiry_seconds)
+{
+	if (!g_QRISTDQueue[playerid][E_QRIS_TD_Q_QUEUED])
+	{
+		g_QRISTDQueue[playerid][E_QRIS_TD_Q_SEQ] = ++g_QRISTDQueueSeq;
+	}
+	new wait = (expiry_seconds > 0) ? expiry_seconds
+		: QRIS_TD_QUEUE_MAX_WAIT;
+	g_QRISTDQueue[playerid][E_QRIS_TD_Q_QUEUED] = true;
+	g_QRISTDQueue[playerid][E_QRIS_TD_Q_INVOICE] = invoiceid;
+	g_QRISTDQueue[playerid][E_QRIS_TD_Q_EXPIRY] = expiry_seconds;
+	g_QRISTDQueue[playerid][E_QRIS_TD_Q_DEADLINE] =
+		GetTickCount() + (wait * 1000);
+	g_QRISTDQueue[playerid][E_QRIS_TD_Q_X] = x;
+	g_QRISTDQueue[playerid][E_QRIS_TD_Q_Y] = y;
+	g_QRISTDQueue[playerid][E_QRIS_TD_Q_SIZE] = size;
+	format(g_QRISTDQueueText[playerid], sizeof g_QRISTDQueueText[], "%s", text);
+	format(g_QRISTDQueueTitle[playerid], sizeof g_QRISTDQueueTitle[], "%s", title);
+	format(g_QRISTDQueueHint[playerid], sizeof g_QRISTDQueueHint[], "%s", hint);
+	QRIS_TD_EnsureQueueTimer();
+	QRIS_TD_Notify(playerid, QRIS_TD_QUEUED_MSG);
+	return QRIS_TD_QUEUED;
+}
+
+/*
+ * Show queued panels while session slots are free, oldest first.
+ * A queued panel that no longer fits the global pool is dropped
+ * with the pool error message + callback (gamemode sends the URL
+ * fallback) and the next in line is tried.
+ */
+static stock QRIS_TD_PromoteQueue()
+{
+	if (g_QRISTDPromoting)
+	{
+		return 1;
+	}
+	g_QRISTDPromoting = true;
+
+	while (g_QRISTDActivePanels < QRIS_TD_MaxActive())
+	{
+		new best = -1;
+		for (new i = 0; i < MAX_PLAYERS; i++)
+		{
+			if (g_QRISTDQueue[i][E_QRIS_TD_Q_QUEUED]
+				&& (best == -1 || g_QRISTDQueue[i][E_QRIS_TD_Q_SEQ]
+					< g_QRISTDQueue[best][E_QRIS_TD_Q_SEQ]))
+			{
+				best = i;
+			}
+		}
+		if (best == -1)
+		{
+			break;
+		}
+
+		new playerid = best;
+		new invoiceid = g_QRISTDQueue[playerid][E_QRIS_TD_Q_INVOICE];
+		new remaining = (g_QRISTDQueue[playerid][E_QRIS_TD_Q_DEADLINE]
+			- GetTickCount()) / 1000;
+		new text[320], title[64], hint[64];
+		format(text, sizeof text, "%s", g_QRISTDQueueText[playerid]);
+		format(title, sizeof title, "%s", g_QRISTDQueueTitle[playerid]);
+		format(hint, sizeof hint, "%s", g_QRISTDQueueHint[playerid]);
+		new Float:x = g_QRISTDQueue[playerid][E_QRIS_TD_Q_X];
+		new Float:y = g_QRISTDQueue[playerid][E_QRIS_TD_Q_Y];
+		new Float:size = g_QRISTDQueue[playerid][E_QRIS_TD_Q_SIZE];
+		new expiry = g_QRISTDQueue[playerid][E_QRIS_TD_Q_EXPIRY];
+		QRIS_TD_ClearQueue(playerid);
+
+		if (!IsPlayerConnected(playerid) || remaining <= 0)
+		{
+			if (IsPlayerConnected(playerid))
+			{
+				QRIS_TD_Notify(playerid, QRIS_TD_QUEUE_EXPIRED_MSG);
+				CallLocalFunction("OnQRISQRTextDrawQueueExpired",
+					"ii", playerid, invoiceid);
+			}
+			continue;
+		}
+
+		new draws = QRIS_TD_Render(playerid, invoiceid, text, title,
+			hint, x, y, size, (expiry > 0) ? remaining : 0);
+		if (draws > 0)
+		{
+			CallLocalFunction("OnQRISQRTextDrawShown", "iii",
+				playerid, invoiceid, draws);
+		}
+		else if (draws == QRIS_TD_ERR_POOL)
+		{
+			QRIS_TD_Notify(playerid, QRIS_TD_POOL_ERROR_MSG);
+			CallLocalFunction("OnQRISQRTextDrawPoolError", "ii",
+				playerid, invoiceid);
+		}
+		else
+		{
+			/* Invoice QR vanished meanwhile: same fallback path. */
+			QRIS_TD_Notify(playerid, QRIS_TD_QUEUE_EXPIRED_MSG);
+			CallLocalFunction("OnQRISQRTextDrawQueueExpired",
+				"ii", playerid, invoiceid);
+		}
+	}
+
+	g_QRISTDPromoting = false;
+	return 1;
+}
+
+/*
+ * 1s queue housekeeping: drop entries past their deadline (invoice
+ * expiry), retry promotion (the pool may have freed up), and stop
+ * the timer when the queue is empty.
+ */
+public QRIS_TD_QueueTick()
+{
+	new now = GetTickCount();
+	for (new i = 0; i < MAX_PLAYERS; i++)
+	{
+		if (g_QRISTDQueue[i][E_QRIS_TD_Q_QUEUED]
+			&& (now - g_QRISTDQueue[i][E_QRIS_TD_Q_DEADLINE]) >= 0)
+		{
+			new invoiceid = g_QRISTDQueue[i][E_QRIS_TD_Q_INVOICE];
+			QRIS_TD_ClearQueue(i);
+			if (IsPlayerConnected(i))
+			{
+				QRIS_TD_Notify(i, QRIS_TD_QUEUE_EXPIRED_MSG);
+				CallLocalFunction("OnQRISQRTextDrawQueueExpired",
+					"ii", i, invoiceid);
+			}
+		}
+	}
+
+	QRIS_TD_PromoteQueue();
+
+	if (QRIS_TD_QueueCount() == 0 && g_QRISTDQueueTimer != 0)
+	{
+		KillTimer(g_QRISTDQueueTimer);
+		g_QRISTDQueueTimer = 0;
+	}
+	return 1;
+}
+
+/* ------------------------------------------------------------------ */
 /* Hide                                                                */
 /* ------------------------------------------------------------------ */
 
 /*
- * QRIS_HideQRTextDraw - hide the QR textdraws shown to a player.
- *
- * Destroys every textdraw created by QRIS_ShowQRTextDraw() /
- * QRIS_ShowTextQRTextDraw() and stops the countdown timer. Safe to
- * call repeatedly and when nothing is shown. Returns 1 if a QR was
- * shown (and is now hidden), 0 otherwise.
+ * Destroy the player's panel without touching the queue or
+ * promoting the next session. Frees the active-session slot.
  */
-stock QRIS_HideQRTextDraw(playerid)
+static stock QRIS_TD_HideInternal(playerid)
 {
-	if (playerid < 0 || playerid >= MAX_PLAYERS)
-	{
-		return 0;
-	}
-
 	if (g_QRISTDState[playerid][E_QRIS_TD_TIMER] != 0)
 	{
 		KillTimer(g_QRISTDState[playerid][E_QRIS_TD_TIMER]);
@@ -307,11 +593,43 @@ stock QRIS_HideQRTextDraw(playerid)
 		g_QRISTDDraws[playerid][i] = Text:INVALID_TEXT_DRAW;
 	}
 
+	if (g_QRISTDState[playerid][E_QRIS_TD_ACTIVE])
+	{
+		g_QRISTDState[playerid][E_QRIS_TD_ACTIVE] = false;
+		if (g_QRISTDActivePanels > 0)
+		{
+			g_QRISTDActivePanels--;
+		}
+	}
+
 	g_QRISTDState[playerid][E_QRIS_TD_COUNT] = 0;
 	g_QRISTDState[playerid][E_QRIS_TD_INVOICE] = 0;
 	g_QRISTDState[playerid][E_QRIS_TD_SECONDS] = 0;
 	g_QRISTDState[playerid][E_QRIS_TD_COUNTDOWN] = Text:INVALID_TEXT_DRAW;
 	return count > 0;
+}
+
+/*
+ * QRIS_HideQRTextDraw - hide the QR textdraws shown to a player.
+ *
+ * Destroys every textdraw created by QRIS_ShowQRTextDraw() /
+ * QRIS_ShowTextQRTextDraw(), stops the countdown timer, cancels the
+ * player's queued request (if any), and lets the next queued panel
+ * take the freed session slot. Safe to call repeatedly and when
+ * nothing is shown. Returns 1 if a QR was shown or queued (and is
+ * now gone), 0 otherwise.
+ */
+stock QRIS_HideQRTextDraw(playerid)
+{
+	if (playerid < 0 || playerid >= MAX_PLAYERS)
+	{
+		return 0;
+	}
+
+	new bool:wasShown = bool:QRIS_TD_HideInternal(playerid);
+	new bool:wasQueued = bool:QRIS_TD_ClearQueue(playerid);
+	QRIS_TD_PromoteQueue();
+	return (wasShown || wasQueued) ? 1 : 0;
 }
 
 /* ------------------------------------------------------------------ */
@@ -350,15 +668,19 @@ public QRIS_TD_CountdownTick(playerid)
  * selects the QR source. title/hint may be "" for none (an invisible
  * placeholder textdraw is still created). (x, y) is the centre of the
  * white QR panel, size its width in canvas units. Returns the number
- * of textdraws created, 0 on failure (partial draws are destroyed).
+ * of textdraws created, 0 on invalid request, QRIS_TD_ERR_POOL when
+ * the global pool cannot fit the panel (partial draws destroyed).
  */
 static stock QRIS_TD_Render(playerid, invoiceid, const text[],
 	const title[], const hint[], Float:x, Float:y, Float:size,
 	expiry_seconds)
 {
 	if (playerid < 0 || playerid >= MAX_PLAYERS
-		|| !IsPlayerConnected(playerid) || size <= 0.0)
+		|| !IsPlayerConnected(playerid) || IsPlayerNPC(playerid)
+		|| size <= 0.0)
 	{
+		/* NPCs cannot scan a QR; showing ~660 textdraws to an NPC
+		 * client can also stall the server (measured live). */
 		return 0;
 	}
 
@@ -389,8 +711,8 @@ static stock QRIS_TD_Render(playerid, invoiceid, const text[],
 		}
 	}
 
-	/* Replacing whatever is shown now. */
-	QRIS_HideQRTextDraw(playerid);
+	/* Replacing whatever is shown now (session slot re-taken below). */
+	QRIS_TD_HideInternal(playerid);
 	g_QRISTDState[playerid][E_QRIS_TD_INVOICE] = invoiceid;
 
 	/*
@@ -410,8 +732,8 @@ static stock QRIS_TD_Render(playerid, invoiceid, const text[],
 	new Text:panel = QRIS_TD_Create(playerid, left, top, "LD_SPAC:white");
 	if (panel == Text:INVALID_TEXT_DRAW)
 	{
-		QRIS_HideQRTextDraw(playerid);
-		return 0;
+		QRIS_TD_HideInternal(playerid);
+		return QRIS_TD_ERR_POOL;
 	}
 	TextDrawTextSize(panel, panelW, panelH);
 	QRIS_TD_Finish(playerid, panel, 4, 0.5, 1.0,
@@ -448,8 +770,8 @@ static stock QRIS_TD_Render(playerid, invoiceid, const text[],
 			{
 				/* Global pool exhausted: take the partial QR down
 				 * rather than showing an unscannable fragment. */
-				QRIS_HideQRTextDraw(playerid);
-				return 0;
+				QRIS_TD_HideInternal(playerid);
+				return QRIS_TD_ERR_POOL;
 			}
 			TextDrawTextSize(td, rx + float(w) * pitchX, 20.0);
 			TextDrawUseBox(td, true);
@@ -466,8 +788,8 @@ static stock QRIS_TD_Render(playerid, invoiceid, const text[],
 		top - QRIS_TD_TITLE_OFFSET_Y, (title[0] != '\0') ? title : " ");
 	if (titleTd == Text:INVALID_TEXT_DRAW)
 	{
-		QRIS_HideQRTextDraw(playerid);
-		return 0;
+		QRIS_TD_HideInternal(playerid);
+		return QRIS_TD_ERR_POOL;
 	}
 	TextDrawAlignment(titleTd, TEXT_DRAW_ALIGN:2);
 	QRIS_TD_Finish(playerid, titleTd, 1,
@@ -481,8 +803,8 @@ static stock QRIS_TD_Render(playerid, invoiceid, const text[],
 		(hint[0] != '\0') ? hint : " ");
 	if (hintTd == Text:INVALID_TEXT_DRAW)
 	{
-		QRIS_HideQRTextDraw(playerid);
-		return 0;
+		QRIS_TD_HideInternal(playerid);
+		return QRIS_TD_ERR_POOL;
 	}
 	QRIS_TD_Finish(playerid, hintTd, 1,
 		QRIS_TD_HINT_LETTER_X, QRIS_TD_HINT_LETTER_Y,
@@ -499,8 +821,8 @@ static stock QRIS_TD_Render(playerid, invoiceid, const text[],
 		top + panelH + QRIS_TD_COUNT_OFFSET_Y, countdownText);
 	if (countTd == Text:INVALID_TEXT_DRAW)
 	{
-		QRIS_HideQRTextDraw(playerid);
-		return 0;
+		QRIS_TD_HideInternal(playerid);
+		return QRIS_TD_ERR_POOL;
 	}
 	QRIS_TD_Finish(playerid, countTd, 1,
 		QRIS_TD_COUNT_LETTER_X, QRIS_TD_COUNT_LETTER_Y,
@@ -523,11 +845,14 @@ static stock QRIS_TD_Render(playerid, invoiceid, const text[],
 		DynamicTextDrawGetRealID(g_QRISTDDraws[playerid][i], realid);
 		if (realid == Text:-1 || realid == Text:INVALID_TEXT_DRAW)
 		{
-			QRIS_HideQRTextDraw(playerid);
-			return 0;
+			QRIS_TD_HideInternal(playerid);
+			return QRIS_TD_ERR_POOL;
 		}
 	}
 #endif
+
+	g_QRISTDState[playerid][E_QRIS_TD_ACTIVE] = true;
+	g_QRISTDActivePanels++;
 
 	if (expiry_seconds > 0)
 	{
@@ -537,6 +862,82 @@ static stock QRIS_TD_Render(playerid, invoiceid, const text[],
 	}
 
 	return g_QRISTDState[playerid][E_QRIS_TD_COUNT];
+}
+
+/*
+ * Session gate in front of the renderer: render now when a session
+ * slot is free (or the player already owns one), queue FIFO when
+ * QRIS_TD_MAX_ACTIVE panels are already on screen, and translate a
+ * pool failure into the player error message + QRIS_TD_ERR_POOL.
+ */
+static stock QRIS_TD_Show(playerid, invoiceid, const text[],
+	const title[], const hint[], Float:x, Float:y, Float:size,
+	expiry_seconds)
+{
+	if (playerid < 0 || playerid >= MAX_PLAYERS
+		|| !IsPlayerConnected(playerid) || size <= 0.0)
+	{
+		return 0;
+	}
+
+	new n = (invoiceid > 0) ? QRIS_GetQRSize(invoiceid)
+		: QRIS_TextQRSize(text);
+	if (n <= 0 || n > QRIS_TD_MAX_MODULES)
+	{
+		return 0;
+	}
+
+	if (!g_QRISTDState[playerid][E_QRIS_TD_ACTIVE]
+		&& g_QRISTDActivePanels >= QRIS_TD_MaxActive())
+	{
+		return QRIS_TD_Enqueue(playerid, invoiceid, text, title,
+			hint, x, y, size, expiry_seconds);
+	}
+
+	QRIS_TD_ClearQueue(playerid);
+	new draws = QRIS_TD_Render(playerid, invoiceid, text, title,
+		hint, x, y, size, expiry_seconds);
+	if (draws == QRIS_TD_ERR_POOL)
+	{
+		QRIS_TD_Notify(playerid, QRIS_TD_POOL_ERROR_MSG);
+		CallLocalFunction("OnQRISQRTextDrawPoolError", "ii",
+			playerid, invoiceid);
+		/* The freed slot may fit a smaller queued panel. */
+		QRIS_TD_PromoteQueue();
+	}
+	return draws;
+}
+
+/*
+ * QRIS_GetQRTextDrawState - 0 = nothing, 1 = panel on screen,
+ * 2 = waiting in the queue. QRIS_GetActiveQRTextDraws /
+ * QRIS_GetQueuedQRTextDraws expose the server-wide counts.
+ */
+stock QRIS_GetQRTextDrawState(playerid)
+{
+	if (playerid < 0 || playerid >= MAX_PLAYERS)
+	{
+		return 0;
+	}
+	if (g_QRISTDState[playerid][E_QRIS_TD_ACTIVE])
+	{
+		return 1;
+	}
+	if (g_QRISTDQueue[playerid][E_QRIS_TD_Q_QUEUED])
+	{
+		return 2;
+	}
+	return 0;
+}
+
+stock QRIS_GetActiveQRTextDraws()
+{
+	return g_QRISTDActivePanels;
+}
+
+stock QRIS_GetQueuedQRTextDraws()
+{
+	return QRIS_TD_QueueCount();
 }
 
 /* ------------------------------------------------------------------ */
@@ -565,10 +966,13 @@ static stock QRIS_TD_Render(playerid, invoiceid, const text[],
  * countdown expiry, and on disconnect; QRIS_HideQRTextDraw() hides it
  * manually at any time.
  *
- * Returns the number of textdraws created (about 630 for a typical
- * Midtrans QR), or 0 when nothing was shown: unknown invoice / QR not
- * ready yet, QR version above 11, player not connected, or the global
- * textdraw pool ran out (only ~3-4 panels fit server-wide at once).
+ * Returns the number of textdraws created (about 660 for a typical
+ * Midtrans QR) when shown, QRIS_TD_QUEUED (-1) when queued behind
+ * the active session(s) (panel appears automatically, see
+ * OnQRISQRTextDrawShown), QRIS_TD_ERR_POOL (-2) when the global
+ * textdraw pool cannot fit the panel (player already messaged; send
+ * the QR URL fallback), or 0 for an invalid request (unknown
+ * invoice / QR not ready yet, QR version above 11, not connected).
  */
 stock QRIS_ShowQRTextDraw(playerid, invoiceid, Float:x = 320.0,
 	Float:y = 224.0, Float:size = 280.0, expiry_seconds = 0)
@@ -590,7 +994,7 @@ stock QRIS_ShowQRTextDraw(playerid, invoiceid, Float:x = 320.0,
 		format(title, sizeof title, "QRIS");
 	}
 
-	return QRIS_TD_Render(playerid, invoiceid, "", title,
+	return QRIS_TD_Show(playerid, invoiceid, "", title,
 		QRIS_TD_HINT_TEXT, x, y, size, expiry_seconds);
 }
 
@@ -599,9 +1003,9 @@ stock QRIS_ShowQRTextDraw(playerid, invoiceid, Float:x = 320.0,
  *
  * Same rendering as QRIS_ShowQRTextDraw() but encodes any text (a URL,
  * a code, ...) instead of an invoice QR, without title or countdown.
- * Hide with QRIS_HideQRTextDraw(). Returns the number of textdraws
- * created, or 0 on failure (empty/oversized text, player not
- * connected, global textdraw pool exhausted).
+ * Hide with QRIS_HideQRTextDraw(). Same return codes as
+ * QRIS_ShowQRTextDraw(): draws created, QRIS_TD_QUEUED,
+ * QRIS_TD_ERR_POOL, or 0 on an invalid request.
  */
 stock QRIS_ShowTextQRTextDraw(playerid, const text[], Float:x = 320.0,
 	Float:y = 224.0, Float:size = 280.0)
@@ -610,7 +1014,7 @@ stock QRIS_ShowTextQRTextDraw(playerid, const text[], Float:x = 320.0,
 	{
 		return 0;
 	}
-	return QRIS_TD_Render(playerid, 0, text, "", QRIS_TD_HINT_TEXT,
+	return QRIS_TD_Show(playerid, 0, text, "", QRIS_TD_HINT_TEXT,
 		x, y, size, 0);
 }
 
@@ -618,13 +1022,25 @@ stock QRIS_ShowTextQRTextDraw(playerid, const text[], Float:x = 320.0,
 /* ALS hooks: auto-hide                                                */
 /* ------------------------------------------------------------------ */
 
-/* Hide only when the invoice that finished is the one on screen. */
+/*
+ * Hide only when the invoice that finished is the one on screen;
+ * likewise drop a queued request for that invoice. Either way a
+ * session slot may free up for the next in queue.
+ */
 static stock QRIS_TD_HideIfShown(playerid, invoiceid)
 {
-	if (playerid >= 0 && playerid < MAX_PLAYERS && invoiceid > 0
-		&& g_QRISTDState[playerid][E_QRIS_TD_INVOICE] == invoiceid)
+	if (playerid < 0 || playerid >= MAX_PLAYERS || invoiceid <= 0)
+	{
+		return 1;
+	}
+	if (g_QRISTDState[playerid][E_QRIS_TD_INVOICE] == invoiceid)
 	{
 		QRIS_HideQRTextDraw(playerid);
+	}
+	else if (g_QRISTDQueue[playerid][E_QRIS_TD_Q_QUEUED]
+		&& g_QRISTDQueue[playerid][E_QRIS_TD_Q_INVOICE] == invoiceid)
+	{
+		QRIS_TD_ClearQueue(playerid);
 	}
 	return 1;
 }

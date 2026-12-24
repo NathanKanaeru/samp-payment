@@ -69,10 +69,14 @@ Provider research notes: [docs/PROVIDER-RESEARCH.md](docs/PROVIDER-RESEARCH.md).
   black modules is one global box textdraw over a white panel, shown
   only to the paying player. A 245-char payload is QR version 8
   (49 modules, ~660 textdraws); display is capped at version 11
-  (61 modules). Because the draws come from the 2048 global pool,
-  only about 3 QR panels fit server-wide at the same time — the show
-  call returns 0 (and cleans up) when the pool runs out, so keep the
-  QR image URL as a fallback. Verified 2026-12-24 in a real client
+  (61 modules). Because the draws come from the 2048 global pool
+  your gamemode also uses, QR *sessions* are limited instead: at
+  most `QRIS_TD_MAX_ACTIVE` panels (default 1, settable 1-3) are on
+  screen at once, further requests join a FIFO queue (return
+  `QRIS_TD_QUEUED`) and appear automatically when the active session
+  ends. If the pool still cannot fit a panel, the player gets a chat
+  error and the call returns `QRIS_TD_ERR_POOL` so you can send the
+  QR image URL as fallback. Verified 2026-12-24 in a real client
   (DjavaLauncher/samptest on a phone, 1920x1080): the screenshot
   decodes with ZXing to the exact 245-char payload, every module
   centre sampling correctly.
@@ -298,8 +302,20 @@ hides it manually and is safe to call repeatedly.
 `QRIS_ShowTextQRTextDraw(playerid, text[], ...)` renders arbitrary
 text the same way. Calibration constants (box line height, 16:9 pitch
 compensation) are documented `#define`s at the top of the include.
-Keep sending the QR image URL in chat as a fallback (the global
-textdraw pool only fits ~3 panels at once).
+Session limit: at most `QRIS_TD_MAX_ACTIVE` panels (default 1,
+define 1-3 before including `qris_textdraw.inc`) are shown at the
+same time server-wide, so a QR panel can never eat the global
+textdraw pool your gamemode needs. While a session is active,
+further show calls queue FIFO (one entry per player, expiring with
+the invoice) and return `QRIS_TD_QUEUED` (-1); the panel appears
+automatically when the active session ends (paid/expired/failed/
+hidden/disconnect), with optional `OnQRISQRTextDrawShown` /
+`OnQRISQRTextDrawQueueExpired` callbacks. If the global pool cannot
+fit a panel anyway (gamemode using most of the 2048), the partial
+panel is destroyed, the player gets a chat error, and the call
+returns `QRIS_TD_ERR_POOL` (-2) — send the QR image URL then.
+`QRIS_GetQRTextDrawState(playerid)` reports 0/1/2 (none/shown/
+queued). Keep sending the QR image URL in chat as a fallback.
 
 Optional samp-textdraw-streamer mode: with the
 [nexquery/samp-textdraw-streamer](https://github.com/nexquery/samp-textdraw-streamer)
@@ -322,11 +338,13 @@ shown this way decodes exactly from a real-client 1920x1080
 screenshot. But a panel that is actually on screen still occupies
 ~664 real global textdraws while visible, so the simultaneous-panel
 limit does **not** move: the real pool measured exactly 2048, i.e.
-3 panels (1992) fit and a 4th fails. When that happens the show call
-detects the unmaterialised rectangles, destroys the partial panel
-and returns 0 — same contract as without the streamer. The streamer
-bypasses the *creation* limit, not the *simultaneously visible*
-limit; keep the QR image URL fallback either way.
+3 panels (1992) fit and a 4th fails. That is why the session limit
+above applies in both modes; when a panel still cannot materialise,
+the show call detects the unmaterialised rectangles, destroys the
+partial panel, messages the player and returns `QRIS_TD_ERR_POOL`
+— same contract as without the streamer. The streamer bypasses the
+*creation* limit, not the *simultaneously visible* limit; keep the
+QR image URL fallback either way.
 
 ### Providers
 
@@ -518,7 +536,10 @@ live provider tests; see
   it was scrapped. PC client rendering and a physical camera scan of
   the screen have not been tested yet; the geometry is compensated
   for 16:9 screens (on 4:3 modules render taller than wide). The
-  global textdraw pool fits only ~3 panels at once server-wide.
+  QR sessions are limited to `QRIS_TD_MAX_ACTIVE` panels at once
+  (default 1) with a FIFO queue, so panels cannot starve your
+  gamemode's own textdraws; a panel that still cannot fit the pool
+  returns `QRIS_TD_ERR_POOL` for the URL fallback.
 - **Cancel is live-proven (Midtrans); refund is not tested yet**, and refund success
   ultimately depends on the issuer: windows are short (Xendit QRIS
   refund validity is 7 days with per-issuer exceptions; Midtrans

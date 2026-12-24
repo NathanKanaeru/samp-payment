@@ -37,7 +37,12 @@
  * Opsional: mode samp-textdraw-streamer (nexquery). Panel QR memakai
  * dynamic textdraw; pembuatan panel tidak lagi terikat pool global,
  * tetapi panel yang sedang tampil tetap memakai textdraw asli selama
- * terlihat (maks ~3 panel bersamaan, lihat docs/API-COVERAGE.md).
+ * terlihat. Karena itu sesi panel QR dibatasi: secara bawaan hanya
+ * 1 panel tampil bersamaan se-server (QRIS_TD_MAX_ACTIVE, bisa diset
+ * 1-3 sebelum include qris_textdraw), pemain lain masuk antrean FIFO
+ * dan panelnya tampil otomatis sesudah sesi aktif selesai. Kalau
+ * pool textdraw global server tidak cukup untuk panel, pemain dapat
+ * pesan error dan link QR cadangan di bawah ini yang dipakai.
  * Untuk mengaktifkan: pasang plugin textdraw-streamer di samping qris
  * (server.cfg: plugins qris textdraw-streamer, atau keduanya di
  * pawn.legacy_plugins open.mp), taruh textdraw-streamer.inc di folder
@@ -435,9 +440,12 @@ public OnQRISCreated(invoiceid, playerid, success, const order_id[], const qr_st
 	 * Gambar QR di tengah layar (320, 224), lebar panel 280 unit,
 	 * dengan hitung mundur sesuai masa berlaku invoice. QR hilang
 	 * sendiri saat dibayar/kedaluwarsa/gagal (hook di qris_textdraw.inc)
-	 * atau saat hitung mundur habis. Return 0 berarti QR textdraw
-	 * gagal digambar (mis. versi QR terlalu besar) - pemain tetap bisa
-	 * memakai link di bawah.
+	 * atau saat hitung mundur habis. Return > 0 = panel tampil;
+	 * QRIS_TD_QUEUED (-1) = sesi QR sedang dipakai pemain lain,
+	 * panel tampil otomatis sesudah sesi itu selesai (pemain sudah
+	 * diberi tahu include-nya); QRIS_TD_ERR_POOL (-2) = pool
+	 * textdraw global tidak cukup (pemain sudah dapat pesan error);
+	 * 0 = gagal lain. Untuk -2 dan 0 pemain memakai link di bawah.
 	 */
 	new jumlahTD = QRIS_ShowQRTextDraw(playerid, invoiceid,
 		320.0, 224.0, 280.0, DONASI_EXPIRY_SECONDS);
@@ -445,6 +453,11 @@ public OnQRISCreated(invoiceid, playerid, success, const order_id[], const qr_st
 	{
 		SendClientMessage(playerid, COLOR_INFO,
 			"[QRIS] Scan QR di layar kamu pakai aplikasi bank/e-wallet.");
+	}
+	else if (jumlahTD == QRIS_TD_QUEUED)
+	{
+		SendClientMessage(playerid, COLOR_INFO,
+			"[QRIS] Atau langsung pakai link cadangan berikut ini tanpa menunggu:");
 	}
 	else
 	{
@@ -574,5 +587,37 @@ public OnQRISStatusChange(invoiceid, playerid, old_status, new_status, const ord
 	NamaStatus(new_status, statusBaru);
 	printf("[donasi-qris] Invoice %d (order %s, pemain %d): %s -> %s",
 		invoiceid, order_id, playerid, statusLama, statusBaru);
+	return 1;
+}
+
+/*
+ * Callback opsional qris_textdraw.inc: panel antrean akhirnya tampil,
+ * antrean kedaluwarsa, atau pool textdraw tidak cukup. Di contoh ini
+ * cukup beri tahu pemain; link cadangan sudah dikirim saat invoice
+ * dibuat, jadi tidak ada yang perlu dilakukan untuk dua yang terakhir
+ * selain pesan (yang pertama sudah dikirim include-nya sendiri untuk
+ * kasus pool; di sini kita tambahkan pengingat link).
+ */
+public OnQRISQRTextDrawShown(playerid, invoiceid, draws)
+{
+	#pragma unused invoiceid, draws
+	SendClientMessage(playerid, COLOR_INFO,
+		"[QRIS] Giliran kamu: scan QR di layar pakai aplikasi bank/e-wallet.");
+	return 1;
+}
+
+public OnQRISQRTextDrawQueueExpired(playerid, invoiceid)
+{
+	#pragma unused invoiceid
+	SendClientMessage(playerid, COLOR_KUNING,
+		"[QRIS] Antrean QR selesai tanpa panel; pakai link QR cadangan dari chat di atas.");
+	return 1;
+}
+
+public OnQRISQRTextDrawPoolError(playerid, invoiceid)
+{
+	#pragma unused invoiceid
+	SendClientMessage(playerid, COLOR_KUNING,
+		"[QRIS] Pakai link QR cadangan dari chat di atas untuk membayar.");
 	return 1;
 }
