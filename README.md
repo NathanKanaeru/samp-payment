@@ -301,6 +301,33 @@ compensation) are documented `#define`s at the top of the include.
 Keep sending the QR image URL in chat as a fallback (the global
 textdraw pool only fits ~3 panels at once).
 
+Optional samp-textdraw-streamer mode: with the
+[nexquery/samp-textdraw-streamer](https://github.com/nexquery/samp-textdraw-streamer)
+plugin loaded next to `qris` (`plugins qris textdraw-streamer`, or
+both names in open.mp `pawn.legacy_plugins`), define
+`QRIS_USE_TEXTDRAW_STREAMER` and include `textdraw-streamer.inc`
+**before** `qris_textdraw.inc`:
+
+```pawn
+#include <qris>
+#define QRIS_USE_TEXTDRAW_STREAMER
+#include <textdraw-streamer>
+#include <qris_textdraw>
+```
+
+Measured 2026-12-24 on a live server with textdraw-streamer v2.0.4
+(branch v2.0.0): creating panels is no longer pool-bound (6,640
+dynamic textdraws = 10 panels created, 0 materialised), and a panel
+shown this way decodes exactly from a real-client 1920x1080
+screenshot. But a panel that is actually on screen still occupies
+~664 real global textdraws while visible, so the simultaneous-panel
+limit does **not** move: the real pool measured exactly 2048, i.e.
+3 panels (1992) fit and a 4th fails. When that happens the show call
+detects the unmaterialised rectangles, destroys the partial panel
+and returns 0 — same contract as without the streamer. The streamer
+bypasses the *creation* limit, not the *simultaneously visible*
+limit; keep the QR image URL fallback either way.
+
 ### Providers
 
 | Value | Meaning |

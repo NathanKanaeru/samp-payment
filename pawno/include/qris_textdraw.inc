@@ -57,6 +57,36 @@
  * the pool runs out, so always keep the QR image URL as a fallback.
  * QR versions above 11 (n > 61) are refused.
  *
+ * Optional: samp-textdraw-streamer (nexquery) mode
+ * ------------------------------------------------
+ * Define QRIS_USE_TEXTDRAW_STREAMER and include textdraw-streamer.inc
+ * BEFORE this file (it redefines the TextDraw* natives this file
+ * calls into its dynamic variants):
+ *
+ *   #include <open.mp>          // or <a_samp>
+ *   #include <qris>
+ *   #define QRIS_USE_TEXTDRAW_STREAMER
+ *   #include <textdraw-streamer>
+ *   #include <qris_textdraw>
+ *
+ * and load the textdraw-streamer plugin next to qris (server.cfg
+ * "plugins qris textdraw-streamer", or both names in open.mp
+ * pawn.legacy_plugins). Without the define nothing changes and no
+ * extra dependency exists.
+ *
+ * What the streamer does and does not bypass (measured, see
+ * docs/API-COVERAGE.md): dynamic textdraws are stored by the plugin
+ * and only materialise as real textdraws while shown to someone, so
+ * creating panels is no longer pool-bound - but a panel that is
+ * actually on screen still occupies ~660 real global textdraws for
+ * as long as it is visible. The number of panels visible at the
+ * same time therefore stays bounded by the 2048 global pool
+ * (~3 QR panels), exactly as without the streamer. In streamer mode
+ * this file verifies after showing that every rectangle really
+ * materialised (DynamicTextDrawGetRealID); if the real pool ran out
+ * mid-panel it destroys the partial panel and returns 0, same
+ * contract as the plain mode.
+ *
  * All geometry constants below are calibration values for the 640x448
  * textdraw canvas; they are #defines so they can be adjusted if a
  * future client change shifts the metrics.
@@ -73,6 +103,10 @@
 
 #if !defined MAX_PLAYERS
 	#error qris_textdraw.inc must be included after open.mp / a_samp
+#endif
+
+#if defined QRIS_USE_TEXTDRAW_STREAMER && !defined _INC_textdraw_streamer
+	#error QRIS_USE_TEXTDRAW_STREAMER needs textdraw-streamer.inc included before qris_textdraw.inc
 #endif
 
 /*
@@ -473,6 +507,27 @@ static stock QRIS_TD_Render(playerid, invoiceid, const text[],
 		QRIS_TD_COLOR_COUNT, QRIS_TD_COLOR_COUNT_BG, 1);
 	TextDrawAlignment(countTd, TEXT_DRAW_ALIGN:2);
 	g_QRISTDState[playerid][E_QRIS_TD_COUNTDOWN] = countTd;
+
+#if defined QRIS_USE_TEXTDRAW_STREAMER
+	/*
+	 * Dynamic textdraws never fail to create; they only fail to
+	 * materialise as real textdraws when the 2048 global pool is
+	 * exhausted, and the streamer reports that only in the server
+	 * log. Verify every draw really exists on screen, otherwise the
+	 * player would see an unscannable fragment: take the whole
+	 * panel down and report failure, same as the plain mode.
+	 */
+	for (new i = 0; i < g_QRISTDState[playerid][E_QRIS_TD_COUNT]; i++)
+	{
+		new Text:realid;
+		DynamicTextDrawGetRealID(g_QRISTDDraws[playerid][i], realid);
+		if (realid == Text:-1 || realid == Text:INVALID_TEXT_DRAW)
+		{
+			QRIS_HideQRTextDraw(playerid);
+			return 0;
+		}
+	}
+#endif
 
 	if (expiry_seconds > 0)
 	{

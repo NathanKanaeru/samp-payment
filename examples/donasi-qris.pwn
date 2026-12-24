@@ -33,6 +33,19 @@
 
 #include <open.mp>
 #include <qris>
+/*
+ * Opsional: mode samp-textdraw-streamer (nexquery). Panel QR memakai
+ * dynamic textdraw; pembuatan panel tidak lagi terikat pool global,
+ * tetapi panel yang sedang tampil tetap memakai textdraw asli selama
+ * terlihat (maks ~3 panel bersamaan, lihat docs/API-COVERAGE.md).
+ * Untuk mengaktifkan: pasang plugin textdraw-streamer di samping qris
+ * (server.cfg: plugins qris textdraw-streamer, atau keduanya di
+ * pawn.legacy_plugins open.mp), taruh textdraw-streamer.inc di folder
+ * include, lalu hilangkan komentar dua baris di bawah ini. Urutan
+ * include penting: textdraw-streamer SEBELUM qris_textdraw.
+ */
+// #define QRIS_USE_TEXTDRAW_STREAMER
+// #include <textdraw-streamer>
 #include <qris_textdraw> /* gambar QR di layar; harus sesudah qris.inc */
 
 /* Warna pesan chat. */

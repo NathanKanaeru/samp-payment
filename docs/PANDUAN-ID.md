@@ -519,6 +519,21 @@ sendiri — biaya final mengikuti akunmu.
   kirim), panel minimal ~240 unit, geometri dikompensasi layar 16:9,
   tampilan dibatasi QR versi 11 (61 modul). Client PC dan scan
   kamera fisik ke layar belum teruji.
+- **Mode opsional samp-textdraw-streamer.** Pasang plugin
+  textdraw-streamer (nexquery) di samping qris (`plugins qris
+  textdraw-streamer`, atau keduanya di `pawn.legacy_plugins`
+  open.mp), lalu di script: `#define QRIS_USE_TEXTDRAW_STREAMER` +
+  `#include <textdraw-streamer>` **sebelum** `#include
+  <qris_textdraw>` (contohnya ada di `examples/donasi-qris.pwn`).
+  Terukur live 24 Des 2026: pembuatan panel tidak lagi terikat pool
+  (6.640 dynamic textdraw = 10 panel dibuat, 0 termaterialisasi) dan
+  panel yang tampil ter-decode persis dari screenshot client asli.
+  **Tetapi batas panel tampil bersamaan tidak berubah**: panel yang
+  sedang terlihat tetap memakai ±664 textdraw global asli, pool
+  terukur tepat 2048, jadi tetap maks ±3 panel bersamaan; panel
+  berikutnya gagal tampil, dibersihkan otomatis, panggilan
+  mengembalikan 0. Streamer membypass batas pembuatan, bukan batas
+  tampil bersamaan — URL cadangan tetap wajib.
 - **Cancel terbukti live (Midtrans); refund belum teruji**; hasil refund
   akhir tergantung provider/issuer seperti di atas.
 - Nominal per invoice Rp1.500–Rp10.000.000.
