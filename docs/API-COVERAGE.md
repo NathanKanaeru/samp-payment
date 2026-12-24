@@ -151,12 +151,14 @@ provider x metode x operasi (create/status/cancel/refund/webhook):
 | Xendit | Retail Alfamart/Indomaret | TERBUKTI-HOST | TERBUKTI-MOCK | TERBUKTI-MOCK | TERBUKTI-MOCK | TERBUKTI-MOCK | payment_code |
 | Xendit | Kartu token, PayLater Akulaku/Kredivo, direct debit | TERBUKTI-HOST | TERBUKTI-MOCK | TERBUKTI-MOCK | TERBUKTI-MOCK | TERBUKTI-MOCK | AKTIVASI-MERCHANT |
 | Xendit | Hosted invoice | TERBUKTI-HOST | TERBUKTI-MOCK | TERBUKTI-MOCK | TERBUKTI-MOCK | TERBUKTI-MOCK | invoice URL |
-| PayPal | Orders v2 (balance/kartu/Pay Later/Venmo) | TERBUKTI-MOCK | TERBUKTI-MOCK | lokal (order lapse) | TERBUKTI-HOST | TERBUKTI-MOCK | OAuth cache, auto-capture sesudah APPROVED, verify-webhook-signature raw body; BELUM-UJI-LIVE tunggu sandbox app Farhan |
+| PayPal | Orders v2 (balance/kartu/Pay Later/Venmo) | TERBUKTI-LIVE (sandbox 24 Des 2026: OAuth + create order USD 1.00 dari Pawn di InstaBox, status API PAYER_ACTION_REQUIRED, approve link terbit) | TERBUKTI-MOCK | lokal (order lapse) | TERBUKTI-HOST | TERBUKTI-MOCK | OAuth cache, auto-capture sesudah APPROVED, verify-webhook-signature raw body; approve buyer + capture + refund live menunggu klik approve akun buyer sandbox Farhan |
 | Stripe | Checkout hosted (semua metode aktif akun) | TERBUKTI-MOCK | TERBUKTI-MOCK | TERBUKTI-HOST (expire) | TERBUKTI-HOST | TERBUKTI-MOCK | HMAC-SHA256 vektor + replay + bad-sig 401 terbukti; BELUM-UJI-LIVE tunggu sk_test Farhan |
 | NOWPayments | Crypto (ticker = channel) | TERBUKTI-HOST | TERBUKTI-HOST | lokal (payment lapse) | manual dashboard | TERBUKTI-HOST | IPN HMAC-SHA512 sorted-JSON; BELUM-UJI-LIVE tunggu API key |
 | DOKU / Tripay | — | BELUM | BELUM | BELUM | BELUM | BELUM | Tidak ditambah: cakupan metode Indonesia sudah ter-cover Midtrans+Xendit; tambah hanya bila ada kebutuhan merchant spesifik Farhan |
 
-Batas jujur: belum ada uji live PayPal/Stripe/Xendit/NOWPayments
-(butuh key sandbox Farhan), webhook publik belum diuji live untuk
+Batas jujur: PayPal baru terbukti live sampai create order sandbox
+(approve/capture/refund menunggu approve buyer); belum ada uji live
+Stripe/Xendit/NOWPayments (butuh key sandbox Farhan), webhook publik
+belum diuji live untuk
 provider mana pun, Windows belum uji live, client PC belum uji scan
 QR textdraw.
