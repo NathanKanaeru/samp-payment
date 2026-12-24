@@ -152,14 +152,17 @@ provider x metode x operasi (create/status/cancel/refund/webhook):
 | Xendit | Kartu token, PayLater Akulaku/Kredivo, direct debit | TERBUKTI-HOST | TERBUKTI-MOCK | TERBUKTI-MOCK | TERBUKTI-MOCK | TERBUKTI-MOCK | AKTIVASI-MERCHANT |
 | Xendit | Hosted invoice | TERBUKTI-HOST | TERBUKTI-MOCK | TERBUKTI-MOCK | TERBUKTI-MOCK | TERBUKTI-MOCK | invoice URL |
 | PayPal | Orders v2 (balance/kartu/Pay Later/Venmo) | TERBUKTI-LIVE (sandbox 24 Des 2026: OAuth + create order USD 1.00 dari Pawn di InstaBox, approve link terbit) | TERBUKTI-LIVE (polling 5 dtk deteksi APPROVED → auto-capture, OnPaymentPaid tepat sekali paid_count=1) | lokal (order lapse) | TERBUKTI-LIVE (refund capture USD 1.00, status API refund COMPLETED, capture REFUNDED, order COMPLETED) | TERBUKTI-MOCK | OAuth cache, auto-capture sesudah APPROVED, verify-webhook-signature raw body; webhook publik BELUM-UJI-LIVE (deteksi live via polling) |
-| Stripe | Checkout hosted (semua metode aktif akun) | TERBUKTI-MOCK | TERBUKTI-MOCK | TERBUKTI-HOST (expire) | TERBUKTI-HOST | TERBUKTI-MOCK | HMAC-SHA256 vektor + replay + bad-sig 401 terbukti; BELUM-UJI-LIVE tunggu sk_test Farhan |
+| Stripe | Checkout hosted (semua metode aktif akun) | TERBUKTI-LIVE (sandbox 24 Des 2026: Checkout Session USD 1.00 dibuat dari Pawn di InstaBox, API status open/unpaid amount_total=100 currency=usd livemode=false, checkout URL terbit; bayar kartu tes menunggu Farhan) | TERBUKTI-MOCK | TERBUKTI-HOST (expire) | TERBUKTI-HOST | TERBUKTI-MOCK | HMAC-SHA256 vektor + replay + bad-sig 401 terbukti; paid/polling/refund live menunggu pembayaran kartu tes |
 | NOWPayments | Crypto (ticker = channel) | TERBUKTI-HOST | TERBUKTI-HOST | lokal (payment lapse) | manual dashboard | TERBUKTI-HOST | IPN HMAC-SHA512 sorted-JSON; BELUM-UJI-LIVE tunggu API key |
 | DOKU / Tripay | — | BELUM | BELUM | BELUM | BELUM | BELUM | Tidak ditambah: cakupan metode Indonesia sudah ter-cover Midtrans+Xendit; tambah hanya bila ada kebutuhan merchant spesifik Farhan |
 
 Batas jujur: PayPal terbukti live sandbox end-to-end 24 Des 2026
 (create → approve buyer → polling auto-capture → OnPaymentPaid sekali
-→ refund COMPLETED, diverifikasi silang ke API PayPal); belum ada uji
-live Stripe/Xendit/NOWPayments (butuh key sandbox Farhan), webhook
+→ refund COMPLETED, diverifikasi silang ke API PayPal); Stripe
+Checkout create terbukti live sandbox 24 Des 2026 (session open
+USD 1.00, pembayaran kartu tes menunggu Farhan, paid/polling/refund
+live belum); belum ada uji live Xendit/NOWPayments (butuh key
+sandbox Farhan), webhook
 publik belum diuji live untuk
 provider mana pun, Windows belum uji live, client PC belum uji scan
 QR textdraw.
