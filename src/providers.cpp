@@ -233,7 +233,7 @@ Status XenditStatusFromString(const std::string& s) {
     if (s == "PENDING" || s == "REQUIRES_ACTION" || s == "ACTIVE" ||
         s == "AWAITING_CAPTURE")
         return Status::Pending;
-    if (s == "SUCCEEDED" || s == "COMPLETED" || s == "PAID") return Status::Paid;
+    if (s == "SUCCEEDED" || s == "COMPLETED" || s == "PAID" || s == "SETTLED") return Status::Paid;
     if (s == "EXPIRED") return Status::Expired;
     if (s == "CANCELLED" || s == "CANCELED") return Status::Cancelled;
     if (s == "FAILED" || s == "VOIDED") return Status::Failed;
@@ -328,6 +328,7 @@ WebhookResult ParseXenditWebhook(const std::string& body,
         if (r.provider_ref.empty()) r.provider_ref = JsonStr(data, "id");
         r.payment_id = JsonStr(data, "payment_id");
         r.order_id = JsonStr(data, "reference_id");
+        if (r.order_id.empty()) r.order_id = JsonStr(data, "external_id"); // hosted invoice
         r.amount = JsonAmount(data, "request_amount");
         if (r.amount < 0) r.amount = JsonAmount(data, "amount");
         r.status = XenditStatusFromString(JsonStr(data, "status"));
@@ -383,21 +384,32 @@ CreateResult XenditCreate(const Config& cfg, const Invoice& inv, int expiry_seco
     return r;
 }
 
-StatusResult XenditGetStatus(const Config& cfg, const std::string& provider_ref) {
+StatusResult XenditGetStatus(const Config& cfg, const std::string& provider_ref,
+                             bool hosted_invoice) {
     Headers headers = BasicAuthHeaders(cfg.xendit_secret_key);
-    headers.push_back({"api-version", "2024-11-11"});
-    HttpResponse resp = HttpRequest("GET",
-        cfg.XenditBaseUrl() + "/v3/payment_requests/" + provider_ref, headers, "");
+    std::string url;
+    if (hosted_invoice) {
+        url = cfg.XenditBaseUrl() + "/v2/invoices/" + provider_ref;
+    } else {
+        headers.push_back({"api-version", "2024-11-11"});
+        url = cfg.XenditBaseUrl() + "/v3/payment_requests/" + provider_ref;
+    }
+    HttpResponse resp = HttpRequest("GET", url, headers, "");
     if (resp.status == 0) { StatusResult r; r.error = resp.error; return r; }
     return ParseXenditStatus(resp.body);
 }
 
-bool XenditCancel(const Config& cfg, const std::string& provider_ref, std::string& error) {
+bool XenditCancel(const Config& cfg, const std::string& provider_ref, std::string& error,
+                  bool hosted_invoice) {
     Headers headers = BasicAuthHeaders(cfg.xendit_secret_key);
-    headers.push_back({"api-version", "2024-11-11"});
-    HttpResponse resp = HttpRequest("POST",
-        cfg.XenditBaseUrl() + "/v3/payment_requests/" + provider_ref + "/cancel",
-        headers, "{}");
+    std::string url;
+    if (hosted_invoice) {
+        url = cfg.XenditBaseUrl() + "/v2/invoices/" + provider_ref + "/expire";
+    } else {
+        headers.push_back({"api-version", "2024-11-11"});
+        url = cfg.XenditBaseUrl() + "/v3/payment_requests/" + provider_ref + "/cancel";
+    }
+    HttpResponse resp = HttpRequest("POST", url, headers, "{}");
     if (resp.status == 0) { error = resp.error; return false; }
     if (!resp.ok()) { error = ErrorFromBody(resp.body, resp.status); return false; }
     return true;

@@ -73,8 +73,10 @@ bool MidtransRefund(const Config& cfg, const std::string& order_id, int64_t amou
                     const std::string& reason, std::string& error);
 
 CreateResult XenditCreate(const Config& cfg, const Invoice& inv, int expiry_seconds);
-StatusResult XenditGetStatus(const Config& cfg, const std::string& provider_ref);
-bool XenditCancel(const Config& cfg, const std::string& provider_ref, std::string& error);
+StatusResult XenditGetStatus(const Config& cfg, const std::string& provider_ref,
+                             bool hosted_invoice = false);
+bool XenditCancel(const Config& cfg, const std::string& provider_ref, std::string& error,
+                  bool hosted_invoice = false);
 bool XenditRefund(const Config& cfg, const std::string& provider_ref, int64_t amount,
                   const std::string& reason, std::string& error);
 

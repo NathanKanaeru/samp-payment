@@ -240,7 +240,7 @@ int Manager::CreatePayment(int playerid, int64_t amount_minor,
 StatusResult Manager::FetchStatus(const Invoice& inv) {
     switch (inv.provider) {
         case Provider::Midtrans: return MidtransGetStatus(cfg_, inv.order_id);
-        case Provider::Xendit: return XenditGetStatus(cfg_, inv.provider_ref);
+        case Provider::Xendit: return XenditGetStatus(cfg_, inv.provider_ref, inv.method == Method::HostedCheckout);
         case Provider::PayPal: return PayPalGetStatus(cfg_, inv);
         case Provider::Stripe: return StripeGetStatus(cfg_, inv);
         case Provider::NowPayments: return NowPaymentsGetStatus(cfg_, inv);
@@ -273,7 +273,7 @@ bool Manager::CancelInvoice(int invoice_id) {
         bool ok = false;
         switch (inv.provider) {
             case Provider::Midtrans: ok = MidtransCancel(cfg_, inv.order_id, error); break;
-            case Provider::Xendit: ok = XenditCancel(cfg_, inv.provider_ref, error); break;
+            case Provider::Xendit: ok = XenditCancel(cfg_, inv.provider_ref, error, inv.method == Method::HostedCheckout); break;
             case Provider::Stripe: ok = StripeCancel(cfg_, inv, error); break;
             case Provider::PayPal:
             case Provider::NowPayments:
