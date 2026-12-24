@@ -12,9 +12,12 @@ Plugin ini mendukung dua payment gateway:
 Cukup pilih **satu** provider untuk mulai. Kamu tidak perlu dua-duanya.
 
 > **Peringatan jujur di awal:** plugin ini sudah lolos 52/52 tes host
-> melawan mock gateway (simulasi), tetapi **belum pernah diuji
-> langsung ke akun sandbox Midtrans/Xendit sungguhan**, dan build
-> Windows belum diuji live di server. Jadi urutannya wajib: pasang →
+> melawan mock gateway (simulasi), dan alur **sandbox Midtrans sudah
+> terbukti live 24 Des 2026** (invoice Rp10.000 dari plugin di server
+> SA-MP sungguhan, dibayar lewat simulator, settlement, `OnQRISPaid`
+> sekali via polling; cancel juga terbukti live). Yang **belum**
+> terbukti live: webhook Midtrans (butuh URL publik), Xendit, refund,
+> dan build Windows. Jadi urutannya tetap wajib: pasang →
 > tes pakai mode sandbox/test sampai alur donasi terbukti jalan di
 > servermu → baru ganti ke key production. Jangan langsung terima
 > uang nyata. Detail bukti tes ada di
@@ -494,14 +497,15 @@ sendiri — biaya final mengikuti akunmu.
 
 ## Batas jujur
 
-- **Belum uji sandbox live.** Semua bukti saat ini dari tes host
-  52/52 melawan fixture docs resmi + mock gateway. Detail field
-  provider (mis. apakah Midtrans selalu mengirim `qr_string`, bentuk
-  persis webhook kedaluwarsa Xendit, body simulate Xendit) masih
-  harus dibuktikan dengan key sandbox sungguhan — itu sebabnya
-  Langkah 5 wajib.
+- **Sandbox Midtrans terbukti live, Xendit belum.** Uji 24 Des 2026
+  membuktikan charge (termasuk `qr_string` di response nyata), bayar
+  via simulator, settlement, `OnQRISPaid` sekali via polling, dan
+  cancel. Belum terbukti live: webhook Midtrans, expire/refund,
+  acquirer ShopeePay, dan seluruh Xendit (bentuk persis webhook
+  kedaluwarsa, body simulate) — itu sebabnya Langkah 5 tetap wajib
+  untuk provider/jalur yang kamu pakai.
 - **Windows belum teruji live** di server SA-MP/open.mp sungguhan.
-- **Refund dan cancel belum teruji mock**, apalagi live; hasil refund
+- **Cancel terbukti live (Midtrans); refund belum teruji**; hasil refund
   akhir tergantung provider/issuer seperti di atas.
 - Nominal per invoice Rp1.500–Rp10.000.000.
 - Status invoice disimpan di memori plugin. Kalau server restart saat

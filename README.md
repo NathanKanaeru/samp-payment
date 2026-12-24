@@ -11,10 +11,15 @@ Two providers are supported:
 - **Xendit** — Payments API v3 (`POST /v3/payment_requests`,
   `type=PAY`, `channel_code=QRIS`)
 
-> **Status:** early release. The plugin is covered by host tests against
-> a mock gateway (52/52 passing), but it has **not yet been tested
-> against a live Midtrans/Xendit sandbox account**, and the Windows
-> build has not been live-tested on a server yet. See
+> **Status:** early release. Host tests against a mock gateway pass
+> 52/52, and the **Midtrans sandbox flow is live-proven** (24 Dec 2026:
+> plugin on a real 32-bit SA-MP server created a Rp10.000 QRIS invoice,
+> it was paid through the Midtrans sandbox simulator, the API reported
+> `settlement`, and `OnQRISPaid` fired exactly once via the polling
+> fallback; a second invoice was cancelled live). **Xendit is not
+> live-tested yet**, the live Midtrans webhook path is not proven yet
+> (no public URL in that test), and the Windows build has not been
+> live-tested on a server yet. See
 > [Honest limitations](#honest-limitations) and
 > [docs/API-COVERAGE.md](docs/API-COVERAGE.md) for exactly what is and
 > is not proven. Test in sandbox mode before taking real money.
@@ -423,15 +428,18 @@ live provider tests; see
 
 ## Honest limitations
 
-- **No live sandbox test yet.** Everything is proven against fixtures
-  from the official provider docs and a mock gateway. Field-level
-  details (e.g. whether Midtrans always returns `qr_string`, Xendit
-  `channel_properties` echo behaviour, the exact
-  `payment_request.expiry` payload) still need verification with real
-  sandbox keys. Do that before production.
+- **Midtrans sandbox is live-proven, Xendit is not.** On 24 Dec 2026
+  the Linux plugin on a real SA-MP server ran the full Midtrans
+  sandbox flow (charge with `qr_string`, simulator payment,
+  `settlement`, `OnQRISPaid` once via polling, live cancel). Not yet
+  proven live: the Midtrans webhook path (needs a public HTTPS URL),
+  expire/refund, the `airpay shopee` acquirer, and everything Xendit
+  (e.g. `channel_properties` echo behaviour, the exact
+  `payment_request.expiry` payload). Test those in sandbox before
+  production.
 - **Windows is not live-tested.** The Win32 build exists, but it has
   not been run on a live SA-MP/open.mp Windows server yet.
-- **Refund/cancel are not mock-tested yet**, and refund success
+- **Cancel is live-proven (Midtrans); refund is not tested yet**, and refund success
   ultimately depends on the issuer: windows are short (Xendit QRIS
   refund validity is 7 days with per-issuer exceptions; Midtrans
   windows vary by acquirer/issuer, roughly 7 days off-us and longer

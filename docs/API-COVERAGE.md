@@ -6,20 +6,30 @@ bukti tesnya, bukan karena kodenya "seharusnya jalan".
 
 ## Status yang dipakai
 
-Hanya tiga status ini yang boleh muncul di kolom Status:
+Hanya empat status ini yang boleh muncul di kolom Status:
 
 | Status | Arti |
 |---|---|
 | `TERBUKTI-MOCK` | Terbukti lewat integration test melawan mock gateway lokal (alur HTTP/webhook sungguhan ke server mock, bukan ke provider). |
 | `TERBUKTI-HOST` | Terbukti lewat unit test host (logika murni / parsing fixture dari docs resmi provider), tanpa jaringan ke provider. |
+| `TERBUKTI-LIVE` | Terbukti ke provider sungguhan (sandbox Midtrans) dari server game sungguhan, dengan bukti order id/status di kolom Bukti/Catatan. |
 | `BELUM-UJI-LIVE` | Belum terbukti ke provider sungguhan. Catatan di kolom Bukti/Catatan menjelaskan apakah mock-nya pun belum ada. |
 
-Tidak ada status "terbukti live" di ledger ini karena memang belum
-ada uji sandbox live: itu butuh key Midtrans/Xendit milik owner
-(Farhan), yang belum dipakai untuk pengujian. Fixture mengikuti docs
-resmi per riset di [PROVIDER-RESEARCH.md](PROVIDER-RESEARCH.md)
-(24 Des 2026), termasuk field yang di sana ditandai
-BELUM-TERVERIFIKASI.
+Uji sandbox live pertama: **24 Des 2026** memakai Server Key sandbox
+Midtrans milik Farhan, plugin `qris.so` Linux 32-bit (artefak CI
+Release) dimuat di samp03svr 0.3.DL-R1 native di InstaBox (port tes
+7781), gamemode tes membuat invoice saat start. Invoice
+`QRIS-1798096662572-0-bd4eaebf` Rp10.000 dibayar lewat simulator QRIS
+sandbox Midtrans (issuer GoPay, status simulator PAID); status API
+menjadi `200 settlement` (settlement_time 2026-12-24 14:19:25 WIB,
+fraud accept), dan `OnQRISPaid` fire **tepat sekali** terdeteksi lewat
+**polling fallback** (webhook publik tidak terpasang pada uji ini).
+Percobaan bayar ulang QR yang sama ditolak simulator. Invoice kedua
+`QRIS-1798096663944-1-9e6a9fae` Rp15.000 berhasil di-cancel live
+(status API `200 cancel`). Xendit tetap `BELUM-UJI-LIVE`. Fixture
+mengikuti docs resmi per riset di
+[PROVIDER-RESEARCH.md](PROVIDER-RESEARCH.md) (24 Des 2026), termasuk
+field yang di sana ditandai BELUM-TERVERIFIKASI.
 
 ## Bukti saat ini (ringkas)
 
@@ -29,8 +39,12 @@ BELUM-TERVERIFIKASI.
   - Integration mock gateway: charge → webhook → paid sekali,
     webhook dobel, signature salah ditolak 401, amount mismatch
     ditolak, polling fallback, webhook token Xendit.
-- Belum ada: uji sandbox live (butuh key Farhan), uji live Windows,
-  uji mock refund/cancel.
+- Uji sandbox live Midtrans 24 Des 2026 (lihat di atas): charge,
+  bayar via simulator, settlement, `OnQRISPaid` sekali via polling,
+  cancel. Webhook live dari Midtrans belum teruji (tidak ada URL
+  publik pada uji itu).
+- Belum ada: uji sandbox live Xendit, uji live Windows, uji refund
+  (mock/live), uji expire live.
 
 ## Ledger
 
@@ -40,11 +54,11 @@ BELUM-TERVERIFIKASI.
 |---|---|---|---|
 | Validasi nominal invoice (rentang Rp1.500–Rp10.000.000) | Umum | TERBUKTI-HOST | Unit test validasi input dalam 52/52 host tests. |
 | Status machine invoice (PENDING → PAID/EXPIRED/CANCELLED/FAILED/REFUNDED, status final tidak tertimpa status lama) | Umum | TERBUKTI-HOST | Unit test status machine; urutan notifikasi terbalik (pending sesudah settlement) tidak menimpa status final. |
-| Idempotency pembayaran (paid hanya sekali per invoice) | Umum | TERBUKTI-MOCK | Unit idempotency + integration mock: webhook dobel tidak menggandakan `OnQRISPaid`. |
+| Idempotency pembayaran (paid hanya sekali per invoice) | Umum | TERBUKTI-LIVE | Mock webhook dobel + live 24 Des 2026: `OnQRISPaid` fire tepat sekali; bayar ulang QR yang sama ditolak simulator Midtrans. Webhook dobel live belum teruji. |
 | Amount binding (nominal provider harus sama persis dengan nominal invoice) | Umum | TERBUKTI-MOCK | Integration mock: amount mismatch ditolak, invoice tidak menjadi PAID. |
-| Polling fallback saat webhook tidak sampai | Umum | TERBUKTI-MOCK | Integration mock: status terkonfirmasi lewat polling tanpa webhook. Interval nyata ke provider live belum diuji. |
+| Polling fallback saat webhook tidak sampai | Umum | TERBUKTI-LIVE | Mock + live 24 Des 2026: tanpa webhook publik, polling 15 detik mendeteksi settlement Midtrans sandbox dan memicu `OnQRISPaid` tepat sekali. |
 | Alur penuh charge → webhook → paid | Umum | TERBUKTI-MOCK | Integration mock gateway, paid tepat sekali. Bukan bukti ke provider sungguhan. |
-| Muat plugin di server SA-MP/open.mp Linux sungguhan | Umum | BELUM-UJI-LIVE | Belum ada catatan uji muat di server live dalam bukti saat ini; host tests tidak memuat plugin ke server game. |
+| Muat plugin di server SA-MP/open.mp Linux sungguhan | Umum | TERBUKTI-LIVE | 24 Des 2026: `qris.so` Linux 32-bit (CI Release) dimuat samp03svr 0.3.DL-R1 native di InstaBox, webhook listener + natives jalan, query server menjawab. open.mp component path belum diuji live. |
 | Muat plugin di server SA-MP/open.mp Windows (`qris.dll`) | Umum | BELUM-UJI-LIVE | Windows belum teruji live sama sekali. |
 | Restart server dengan invoice pending (rekonsiliasi) | Umum | BELUM-UJI-LIVE | State invoice di memori; belum ada uji restart/rekonsiliasi. |
 
@@ -52,17 +66,17 @@ BELUM-TERVERIFIKASI.
 
 | Fitur | Provider | Status | Bukti/Catatan |
 |---|---|---|---|
-| Parsing response charge QRIS `201 pending` (actions `generate-qr-code`, `qr_string`) | Midtrans | TERBUKTI-HOST | Parsing fixture `midtrans_charge_ok.json` dari bentuk docs resmi. Apakah `qr_string` selalu ada di response live: BELUM-TERVERIFIKASI (docs QRIS tidak mencantumkannya, docs GoPay QRIS POS menunjukkannya). |
+| Parsing response charge QRIS `201 pending` (actions `generate-qr-code`, `qr_string`) | Midtrans | TERBUKTI-LIVE | Fixture + live 24 Des 2026: response sandbox nyata memuat `qr_string` (245 char) dan kedua action QR; plugin mem-parsingnya sampai `OnQRISCreated`. |
 | Verifikasi signature webhook SHA512 (`order_id + status_code + gross_amount + server_key`) | Midtrans | TERBUKTI-HOST | Unit test signature atas fixture settlement + expire; mengubah satu digit amount membuat verifikasi gagal. |
 | Webhook settlement → invoice PAID | Midtrans | TERBUKTI-MOCK | Integration mock charge → webhook settlement → paid sekali. Payload mengikuti fixture docs resmi. |
 | Webhook dobel / notifikasi berulang | Midtrans | TERBUKTI-MOCK | Integration mock: webhook kedua tidak menggandakan paid. |
 | Signature salah ditolak | Midtrans | TERBUKTI-MOCK | Integration mock: signature salah dibalas 401, state tidak berubah. |
 | Amount mismatch pada webhook ditolak | Midtrans | TERBUKTI-MOCK | Integration mock: nominal webhook ≠ nominal invoice tidak melunaskan invoice. |
 | Parsing fixture webhook expire + status settlement | Midtrans | TERBUKTI-HOST | Fixture `midtrans_webhook_expire.json` dan `midtrans_status_settlement.json` terparse, signature valid. Alur expire end-to-end ke provider belum diuji. |
-| Polling `GET /v2/{order_id}/status` sebagai fallback | Midtrans | TERBUKTI-MOCK | Polling fallback terbukti di mock gateway; endpoint live belum dipanggil. |
-| Create charge live ke sandbox (`POST /v2/charge`) | Midtrans | BELUM-UJI-LIVE | Butuh Server Key sandbox Farhan. Termasuk verifikasi `qr_string`, `expiry_time`, dan acquirer `gopay`/`airpay shopee` di response nyata. |
+| Polling `GET /v2/{order_id}/status` sebagai fallback | Midtrans | TERBUKTI-LIVE | 24 Des 2026: polling plugin ke sandbox mendeteksi `settlement` order `QRIS-1798096662572-0-bd4eaebf` dan memicu `OnQRISPaid` sekali. |
+| Create charge live ke sandbox (`POST /v2/charge`) | Midtrans | TERBUKTI-LIVE | 24 Des 2026 dari plugin di server game: HTTP 200, `status_code 201`, `qr_string` ada (245 char), actions `generate-qr-code` + `generate-qr-code-v2`, `expiry_time` ada, acquirer `gopay`. Acquirer `airpay shopee` belum diuji live. |
 | Webhook live dari Midtrans sandbox (termasuk simulator) | Midtrans | BELUM-UJI-LIVE | Payment Notification URL + simulator sandbox belum pernah dijalankan. |
-| Cancel transaksi pending (`POST /v2/{order_id}/cancel`) | Midtrans | BELUM-UJI-LIVE | Belum teruji mock, apalagi live. |
+| Cancel transaksi pending (`POST /v2/{order_id}/cancel`) | Midtrans | TERBUKTI-LIVE | 24 Des 2026: invoice Rp15.000 `QRIS-1798096663944-1-9e6a9fae` di-cancel dari Pawn, status API `200 cancel`, callback status CANCELLED fire. |
 | Expire transaksi pending (`POST /v2/{order_id}/expire`) | Midtrans | BELUM-UJI-LIVE | Belum teruji mock/live; perilaku expiry <15 menit di provider nyata belum dibuktikan. |
 | Refund penuh (`POST /v2/{order_id}/refund`) | Midtrans | BELUM-UJI-LIVE | Belum teruji mock/live. Syarat status settlement dan kemungkinan aktivasi fitur refund di akun belum diverifikasi. |
 | Partial refund | Midtrans | BELUM-UJI-LIVE | Belum teruji mock/live. Untuk acquirer `airpay shopee` partial refund berisiko ditolak (BELUM-TERVERIFIKASI). |
