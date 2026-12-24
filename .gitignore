@@ -1,0 +1,14 @@
+# Hasil build CMake (termasuk artifact/ di dalam build/)
+build/
+artifact/
+
+# Script Pawn terkompilasi
+*.amx
+
+# Config asli berisi server/secret key — JANGAN pernah commit.
+# Yang boleh masuk repo hanya qris.cfg.example (tanpa key asli).
+qris.cfg
+.env
+
+# Log server/plugin
+*.log

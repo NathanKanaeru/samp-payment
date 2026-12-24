@@ -1,0 +1,15 @@
+{
+  "transaction_time": "2026-12-24 13:50:00",
+  "transaction_status": "expire",
+  "transaction_id": "0d8178e1-c6c7-4ab4-81a6-893be9d924ab",
+  "status_message": "midtrans payment notification",
+  "status_code": "202",
+  "signature_key": "7bb79b03b8cca5faad8dcc196a691b05dcbc66d50aecc844ee25cbca8e89679d03e30800ff5e075ae1f532c08d6777290a1cc9f9b12f9dad5a9d076824763686",
+  "payment_type": "qris",
+  "order_id": "QRIS-TEST-0001",
+  "merchant_id": "M099098",
+  "gross_amount": "10000.00",
+  "fraud_status": "accept",
+  "currency": "IDR",
+  "acquirer": "gopay"
+}

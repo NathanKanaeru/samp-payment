@@ -1,0 +1,18 @@
+{
+  "transaction_type": "off-us",
+  "transaction_time": "2026-12-24 13:50:00",
+  "transaction_status": "settlement",
+  "transaction_id": "0d8178e1-c6c7-4ab4-81a6-893be9d924ab",
+  "status_message": "midtrans payment notification",
+  "status_code": "200",
+  "signature_key": "d7719a35d2eb10c09f43cc6464b4a3fc1b757f052fcebcb8e95f3522229636ca7d35d2731e58507e518a16b5ace5d372807a41a23f7cc67b2048ea5a5fbdd26c",
+  "settlement_time": "2026-12-24 13:52:31",
+  "payment_type": "qris",
+  "order_id": "QRIS-TEST-0001",
+  "merchant_id": "M099098",
+  "issuer": "gopay",
+  "gross_amount": "10000.00",
+  "fraud_status": "accept",
+  "currency": "IDR",
+  "acquirer": "gopay"
+}

@@ -1,0 +1,28 @@
+{
+  "business_id": "5f27a14a9bf05c73dd040bc8",
+  "reference_id": "samp-qris-test-0001",
+  "payment_request_id": "pr-11111111-2222-4333-8444-555555555555",
+  "type": "PAY",
+  "country": "ID",
+  "currency": "IDR",
+  "request_amount": 10000,
+  "capture_method": "AUTOMATIC",
+  "channel_code": "QRIS",
+  "channel_properties": {
+    "expires_at": "2026-12-24T07:05:00Z"
+  },
+  "description": "Donasi QRIS",
+  "metadata": {
+    "order_id": "samp-qris-test-0001"
+  },
+  "created": "2026-12-24T06:50:00Z",
+  "updated": "2026-12-24T06:50:00Z",
+  "actions": [
+    {
+      "type": "PRESENT_TO_CUSTOMER",
+      "descriptor": "QR_STRING",
+      "value": "00020101021226570011ID.DANA.WWW011893600915015706056102091570605610303UME51440014ID.CO.QRIS.WWW0215ID20210807329890303UME5204893153033605405100005802ID5906XENDIT6015Kota Jakarta Se61051219062720115QjZudXMDN7Zn5eR60490011ID.DANA.WWW0425MER202107140077450960864105011630463CC"
+    }
+  ],
+  "status": "REQUIRES_ACTION"
+}

@@ -1,0 +1,97 @@
+name: Build
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - master
+      - main
+  pull_request:
+    branches:
+      - master
+      - main
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-2022]
+        build-type: [Debug, Release]
+        include:
+          # Argumen khusus Windows HANYA lewat matrix include ini.
+          # Jangan taruh env Windows di level job: env itu ikut bocor ke
+          # job Linux (pelajaran samp-discord-api, CONAN_USER_HOME=C:\.c
+          # membuat job Linux abort).
+          - os: windows-2022
+            cmake-args: "-A Win32"
+            build-tests: "OFF"
+          - os: ubuntu-24.04
+            # Plugin SA-MP/open.mp 32-bit: semua flag -m32, dan
+            # OPENSSL_ROOT_DIR + CMAKE_LIBRARY_ARCHITECTURE harus menunjuk
+            # lib i386, kalau tidak find_package(OpenSSL) mengambil lib
+            # x86_64 dan link -m32 gagal arsitektur tidak cocok.
+            cmake-args: "-DCMAKE_CXX_FLAGS=-m32 -DCMAKE_C_FLAGS=-m32 -DCMAKE_EXE_LINKER_FLAGS=-m32 -DCMAKE_SHARED_LINKER_FLAGS=-m32 -DOPENSSL_ROOT_DIR=/usr/lib/i386-linux-gnu -DCMAKE_LIBRARY_ARCHITECTURE=i386-linux-gnu"
+            build-tests: "ON"
+
+    runs-on: ${{ matrix.os }}
+    env:
+      BUILD_TYPE: ${{ matrix.build-type }}
+      CMAKE_BUILD_PARALLEL_LEVEL: 4
+
+    steps:
+      - uses: actions/checkout@v4
+
+      # Pin CMake ~3.31 (pelajaran samp-discord-api: jangan biarkan
+      # runner menaikkan CMake mayor sendiri tanpa diuji).
+      - name: get-cmake
+        uses: lukka/get-cmake@latest
+        with:
+          cmakeVersion: "~3.31.0"
+
+      - if: runner.os == 'Linux'
+        name: Install dependencies (Linux, i386)
+        shell: bash
+        run: |
+          sudo dpkg --add-architecture i386
+          sudo apt-get update
+          sudo apt-get install -y build-essential gcc-multilib g++-multilib libssl-dev:i386
+
+      - name: Configure
+        shell: bash
+        run: >
+          cmake -S . -B build
+          ${{ matrix.cmake-args }}
+          -DCMAKE_BUILD_TYPE=${{ matrix.build-type }}
+          -DQRIS_BUILD_TESTS=${{ matrix.build-tests }}
+
+      - name: Build
+        shell: bash
+        run: cmake --build build --config ${{ matrix.build-type }}
+
+      # Host tests 32-bit jalan di runner x86_64 karena lib i386
+      # (termasuk runtime libssl3:i386) sudah terpasang di langkah apt.
+      - if: runner.os == 'Linux'
+        name: Run host tests (Linux)
+        shell: bash
+        run: ./build/artifact/qris-tests
+
+      - if: runner.os == 'Linux'
+        name: Upload artifact (Linux)
+        uses: actions/upload-artifact@v4
+        with:
+          name: qris-linux-${{ matrix.build-type }}
+          if-no-files-found: warn
+          path: |
+            build/artifact/plugins/qris.so
+            pawno/include/qris.inc
+
+      - if: runner.os == 'Windows'
+        name: Upload artifact (Windows)
+        uses: actions/upload-artifact@v4
+        with:
+          name: qris-windows-${{ matrix.build-type }}
+          if-no-files-found: warn
+          path: |
+            build/artifact/plugins/qris.dll
+            pawno/include/qris.inc

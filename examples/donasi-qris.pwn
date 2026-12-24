@@ -1,0 +1,532 @@
+/*
+ * donasi-qris.pwn - contoh filterscript donasi QRIS (samp-qris)
+ * ==============================================================
+ *
+ * Contoh lengkap pemakaian plugin samp-qris untuk donasi server:
+ *
+ *   /donasi [nominal]  Buat invoice QRIS, tampilkan link QR ke pemain.
+ *   /cekdonasi         Cek status invoice donasi yang sedang pending.
+ *   /batalkandonasi    Batalkan invoice donasi yang sedang pending.
+ *
+ * Pemain membayar dengan memindai (scan) QRIS memakai aplikasi bank /
+ * e-wallet. Begitu pembayaran terkonfirmasi, OnQRISPaid() dipanggil dan
+ * di contoh ini pemain langsung diberi status VIP (variabel contoh -
+ * ganti dengan sistem VIP / database akun server kamu).
+ *
+ * Cara pakai:
+ *   1. Pasang plugin samp-qris dan isi API key provider (Midtrans /
+ *      Xendit) di konfigurasi plugin.
+ *   2. Compile file ini dengan pawncc, pastikan qris.inc ada di folder
+ *      include:  pawncc donasi-qris.pwn -i../pawno/include
+ *   3. Muat sebagai filterscript (atau salin isinya ke gamemode).
+ *
+ * Parsing command dilakukan manual di OnPlayerCommandText, jadi contoh
+ * ini tidak butuh zcmd / sscanf / include command lain.
+ */
+
+#include <open.mp>
+#include <qris>
+
+/* Warna pesan chat. */
+#define COLOR_INFO    0x33CCFFAA
+#define COLOR_SUKSES  0x00E676AA
+#define COLOR_ERROR   0xFF5252AA
+#define COLOR_KUNING  0xFFD740AA
+
+/* QR donasi berlaku 15 menit, sesudah itu invoice kedaluwarsa. */
+#define DONASI_EXPIRY_SECONDS 900
+
+/*
+ * Mapping invoice -> pemain + nominal.
+ *
+ * Callback QRIS memang membawa playerid, tapi mapping ini tetap disimpan
+ * supaya kita tahu nominal yang dijanjikan saat invoice dibuat, bisa
+ * menolak donasi kedua selagi satu invoice masih pending, dan bisa
+ * mengabaikan notifikasi pembayaran ganda untuk invoice yang sama.
+ *
+ * Invoice id dari plugin diasumsikan di bawah MAX_DONASI_INVOICE. Kalau
+ * suatu saat id-nya lebih besar, mapping tidak disimpan (ada peringatan
+ * di log) dan callback tetap memakai playerid dari plugin.
+ */
+#define MAX_DONASI_INVOICE 2048
+
+new g_InvoicePemain[MAX_DONASI_INVOICE] = { -1, ... }; /* invoiceid -> playerid, -1 = kosong */
+new g_InvoiceNominal[MAX_DONASI_INVOICE];               /* invoiceid -> nominal (IDR) */
+new g_DonasiAktif[MAX_PLAYERS];                         /* playerid -> invoiceid pending, 0 = tidak ada */
+
+/* Contoh status VIP hasil donasi. Di server asli simpan ke database akun. */
+new bool:g_PemainVIP[MAX_PLAYERS];
+new g_TotalDonasi[MAX_PLAYERS]; /* total donasi terkonfirmasi per pemain (IDR) */
+
+/* ------------------------------------------------------------------ */
+/* Fungsi bantu                                                        */
+/* ------------------------------------------------------------------ */
+
+/* Format nominal jadi "10.000" (pemisah ribuan titik, gaya Indonesia). */
+stock FormatRupiah(nominal, dest[], size = sizeof dest)
+{
+	new digit[16], jumlah = 0, nilai = nominal;
+
+	if (nilai <= 0)
+	{
+		format(dest, size, "0");
+		return 1;
+	}
+
+	/* Ambil digit dari belakang. */
+	while (nilai > 0 && jumlah < sizeof digit)
+	{
+		digit[jumlah++] = '0' + (nilai % 10);
+		nilai /= 10;
+	}
+
+	/* Susun kembali dari depan, sisipkan titik tiap 3 digit. */
+	new pos = 0;
+	for (new i = jumlah - 1; i >= 0 && pos < size - 1; i--)
+	{
+		dest[pos++] = digit[i];
+		if (i > 0 && (i % 3) == 0 && pos < size - 1)
+		{
+			dest[pos++] = '.';
+		}
+	}
+	dest[pos] = '\0';
+	return 1;
+}
+
+/* Nama status invoice dalam Bahasa Indonesia, untuk pesan ke pemain. */
+stock NamaStatus(status, dest[], size = sizeof dest)
+{
+	switch (status)
+	{
+		case QRIS_STATUS_PENDING:   format(dest, size, "menunggu pembayaran");
+		case QRIS_STATUS_PAID:      format(dest, size, "sudah dibayar");
+		case QRIS_STATUS_EXPIRED:   format(dest, size, "kedaluwarsa");
+		case QRIS_STATUS_CANCELLED: format(dest, size, "dibatalkan");
+		case QRIS_STATUS_FAILED:    format(dest, size, "gagal");
+		case QRIS_STATUS_REFUNDED:  format(dest, size, "sudah di-refund");
+		default:                    format(dest, size, "tidak diketahui");
+	}
+	return 1;
+}
+
+/*
+ * Parse nominal dari teks sesudah command, manual tanpa sscanf.
+ * Hanya menerima digit (spasi di awal/akhir ditoleransi), supaya input
+ * seperti "10rb" atau "-5000" ditolak dengan pesan yang jelas.
+ */
+stock bool:ParseNominal(const text[], &nominal)
+{
+	new i = 0, nilai = 0;
+	new bool:adaDigit = false, bool:terlaluBesar = false;
+
+	while (text[i] == ' ') i++; /* lewati spasi di awal */
+
+	while (text[i] >= '0' && text[i] <= '9')
+	{
+		adaDigit = true;
+		if (nilai > QRIS_MAX_AMOUNT)
+		{
+			/* Tetap konsumsi digitnya, tapi jangan sampai overflow. */
+			terlaluBesar = true;
+		}
+		else
+		{
+			nilai = (nilai * 10) + (text[i] - '0');
+		}
+		i++;
+	}
+
+	while (text[i] == ' ') i++; /* lewati spasi di akhir */
+
+	if (!adaDigit || text[i] != '\0')
+	{
+		return false;
+	}
+
+	nominal = terlaluBesar ? (QRIS_MAX_AMOUNT + 1) : nilai;
+	return true;
+}
+
+/* Simpan mapping invoice -> pemain + nominal. */
+stock CatatInvoice(invoiceid, playerid, nominal)
+{
+	if (invoiceid > 0 && invoiceid < MAX_DONASI_INVOICE)
+	{
+		g_InvoicePemain[invoiceid] = playerid;
+		g_InvoiceNominal[invoiceid] = nominal;
+	}
+	else
+	{
+		printf("[donasi-qris] PERINGATAN: invoice %d di luar jangkauan mapping (maks %d), mapping tidak disimpan.",
+			invoiceid, MAX_DONASI_INVOICE - 1);
+	}
+	g_DonasiAktif[playerid] = invoiceid;
+	return 1;
+}
+
+/* Hapus mapping invoice (sudah dibayar / kedaluwarsa / gagal / batal). */
+stock LupakanInvoice(invoiceid)
+{
+	if (invoiceid > 0 && invoiceid < MAX_DONASI_INVOICE)
+	{
+		new playerid = g_InvoicePemain[invoiceid];
+		if (playerid >= 0 && playerid < MAX_PLAYERS && g_DonasiAktif[playerid] == invoiceid)
+		{
+			g_DonasiAktif[playerid] = 0;
+		}
+		g_InvoicePemain[invoiceid] = -1;
+		g_InvoiceNominal[invoiceid] = 0;
+	}
+
+	/* Jaga-jaga: bersihkan juga penanda pending pemain mana pun. */
+	for (new i = 0; i < MAX_PLAYERS; i++)
+	{
+		if (g_DonasiAktif[i] == invoiceid)
+		{
+			g_DonasiAktif[i] = 0;
+		}
+	}
+	return 1;
+}
+
+/* ------------------------------------------------------------------ */
+/* Filterscript                                                        */
+/* ------------------------------------------------------------------ */
+
+public OnFilterScriptInit()
+{
+	print("[donasi-qris] Contoh donasi QRIS dimuat. Command: /donasi, /cekdonasi, /batalkandonasi");
+
+	if (!QRIS_IsReady())
+	{
+		print("[donasi-qris] PERINGATAN: provider QRIS belum siap. Periksa API key di konfigurasi plugin samp-qris.");
+	}
+	return 1;
+}
+
+public OnPlayerConnect(playerid)
+{
+	g_DonasiAktif[playerid] = 0;
+	g_PemainVIP[playerid] = false;
+	g_TotalDonasi[playerid] = 0;
+	return 1;
+}
+
+public OnPlayerDisconnect(playerid, reason)
+{
+	#pragma unused reason
+
+	/*
+	 * Pemain keluar selagi invoice pending: lupakan mapping-nya supaya
+	 * pembayaran yang telat masuk tidak memberi VIP ke pemain lain yang
+	 * kebetulan memakai playerid yang sama. Di server asli, catat
+	 * pembayaran berdasarkan akun (reference), bukan playerid.
+	 */
+	if (g_DonasiAktif[playerid] != 0)
+	{
+		LupakanInvoice(g_DonasiAktif[playerid]);
+	}
+	g_PemainVIP[playerid] = false;
+	g_TotalDonasi[playerid] = 0;
+	return 1;
+}
+
+/* ------------------------------------------------------------------ */
+/* Command                                                             */
+/* ------------------------------------------------------------------ */
+
+public OnPlayerCommandText(playerid, cmdtext[])
+{
+	new pesan[192], rupiah[24];
+
+	/* /donasi [nominal] */
+	new panjang = strlen(cmdtext);
+	if (panjang >= 7 && !strcmp(cmdtext, "/donasi", true, 7) && (panjang == 7 || cmdtext[7] == ' '))
+	{
+		/* Satu invoice pending per pemain, supaya tidak bingung bayar yang mana. */
+		if (g_DonasiAktif[playerid] != 0)
+		{
+			SendClientMessage(playerid, COLOR_KUNING,
+				"[QRIS] Kamu masih punya invoice donasi yang belum dibayar.");
+			SendClientMessage(playerid, COLOR_INFO,
+				"[QRIS] Ketik /cekdonasi untuk melihat statusnya, atau /batalkandonasi untuk membatalkannya dulu.");
+			return 1;
+		}
+
+		if (!QRIS_IsReady())
+		{
+			SendClientMessage(playerid, COLOR_ERROR,
+				"[QRIS] Pembayaran QRIS sedang tidak tersedia, coba lagi nanti atau hubungi admin.");
+			return 1;
+		}
+
+		new nominal;
+		if (panjang <= 8 || !ParseNominal(cmdtext[8], nominal))
+		{
+			FormatRupiah(QRIS_MIN_AMOUNT, rupiah);
+			format(pesan, sizeof pesan,
+				"[QRIS] Cara pakai: /donasi [nominal]. Contoh: /donasi 10000 (minimal Rp%s).", rupiah);
+			SendClientMessage(playerid, COLOR_INFO, pesan);
+			return 1;
+		}
+
+		if (nominal < QRIS_MIN_AMOUNT || nominal > QRIS_MAX_AMOUNT)
+		{
+			new rupiahMaks[24];
+			FormatRupiah(QRIS_MIN_AMOUNT, rupiah);
+			FormatRupiah(QRIS_MAX_AMOUNT, rupiahMaks);
+			format(pesan, sizeof pesan,
+				"[QRIS] Nominal harus antara Rp%s sampai Rp%s.", rupiah, rupiahMaks);
+			SendClientMessage(playerid, COLOR_ERROR, pesan);
+			return 1;
+		}
+
+		/*
+		 * Reference harus unik per invoice supaya pembayaran bisa
+		 * dibedakan dan dicocokkan. Di sini: donasi_<playerid>_<waktu>.
+		 * Di server asli pakai id akun pemain, bukan playerid.
+		 */
+		new reference[64];
+		format(reference, sizeof reference, "donasi_%d_%d", playerid, gettime());
+
+		new invoiceid = QRIS_CreateInvoice(playerid, nominal, reference,
+			"Donasi server", DONASI_EXPIRY_SECONDS);
+
+		if (invoiceid == QRIS_INVALID_INVOICE)
+		{
+			SendClientMessage(playerid, COLOR_ERROR,
+				"[QRIS] Gagal membuat invoice donasi, coba lagi sebentar lagi.");
+			return 1;
+		}
+
+		CatatInvoice(invoiceid, playerid, nominal);
+
+		FormatRupiah(nominal, rupiah);
+		format(pesan, sizeof pesan,
+			"[QRIS] Membuat invoice donasi Rp%s, tunggu sebentar...", rupiah);
+		SendClientMessage(playerid, COLOR_INFO, pesan);
+		/* QR-nya sendiri dikirim ke pemain di OnQRISCreated(). */
+		return 1;
+	}
+
+	/* /cekdonasi */
+	if (!strcmp(cmdtext, "/cekdonasi", true))
+	{
+		new invoiceid = g_DonasiAktif[playerid];
+		if (invoiceid == 0)
+		{
+			SendClientMessage(playerid, COLOR_KUNING,
+				"[QRIS] Kamu tidak punya invoice donasi yang pending. Ketik /donasi [nominal] untuk membuat.");
+			return 1;
+		}
+
+		/*
+		 * Minta plugin mengecek status terbaru ke provider. Kalau
+		 * ternyata sudah dibayar/kedaluwarsa, callback-nya (OnQRISPaid /
+		 * OnQRIExpired / OnQRISStatusChange) yang akan memberi tahu.
+		 */
+		QRIS_CheckStatus(invoiceid);
+
+		new status[32];
+		NamaStatus(QRIS_GetStatus(invoiceid), status);
+		format(pesan, sizeof pesan,
+			"[QRIS] Status invoice donasimu saat ini: %s. Sedang dicek ulang ke provider...", status);
+		SendClientMessage(playerid, COLOR_INFO, pesan);
+		return 1;
+	}
+
+	/* /batalkandonasi */
+	if (!strcmp(cmdtext, "/batalkandonasi", true))
+	{
+		new invoiceid = g_DonasiAktif[playerid];
+		if (invoiceid == 0)
+		{
+			SendClientMessage(playerid, COLOR_KUNING,
+				"[QRIS] Kamu tidak punya invoice donasi yang pending.");
+			return 1;
+		}
+
+		if (QRIS_CancelInvoice(invoiceid))
+		{
+			LupakanInvoice(invoiceid);
+			SendClientMessage(playerid, COLOR_SUKSES,
+				"[QRIS] Invoice donasi dibatalkan, QR-nya sudah tidak bisa dibayar.");
+		}
+		else
+		{
+			SendClientMessage(playerid, COLOR_ERROR,
+				"[QRIS] Invoice tidak bisa dibatalkan (mungkin sudah dibayar/kedaluwarsa). Ketik /cekdonasi untuk memastikan.");
+		}
+		return 1;
+	}
+
+	return 0; /* bukan command kita, biar script lain yang menangani */
+}
+
+/* ------------------------------------------------------------------ */
+/* Callback QRIS                                                       */
+/* ------------------------------------------------------------------ */
+
+/*
+ * Invoice selesai dibuat (atau gagal dibuat). Di sinilah QR ditampilkan
+ * ke pemain: order_id untuk referensi, qr_url adalah link gambar QR
+ * yang dibuka lalu di-scan dengan aplikasi bank/e-wallet.
+ * (qr_string adalah payload mentah QRIS kalau kamu mau menggambar QR
+ * sendiri, misalnya di dialog/textdraw lewat layanan gambar QR.)
+ */
+public OnQRISCreated(invoiceid, playerid, success, const order_id[], const qr_string[], const qr_url[])
+{
+	#pragma unused qr_string
+
+	if (!success)
+	{
+		LupakanInvoice(invoiceid);
+		if (IsPlayerConnected(playerid))
+		{
+			SendClientMessage(playerid, COLOR_ERROR,
+				"[QRIS] Gagal membuat QR donasi, silakan coba /donasi lagi.");
+		}
+		return 1;
+	}
+
+	if (!IsPlayerConnected(playerid))
+	{
+		return 1; /* pemain sudah keluar; invoice akan kedaluwarsa sendiri */
+	}
+
+	new pesan[256], rupiah[24];
+	new nominal = (invoiceid > 0 && invoiceid < MAX_DONASI_INVOICE)
+		? g_InvoiceNominal[invoiceid] : QRIS_GetAmount(invoiceid);
+	FormatRupiah(nominal, rupiah);
+
+	format(pesan, sizeof pesan, "[QRIS] Invoice donasi Rp%s berhasil dibuat.", rupiah);
+	SendClientMessage(playerid, COLOR_SUKSES, pesan);
+
+	format(pesan, sizeof pesan, "[QRIS] Order ID: %s", order_id);
+	SendClientMessage(playerid, COLOR_INFO, pesan);
+
+	if (strlen(qr_url) > 0)
+	{
+		SendClientMessage(playerid, COLOR_INFO,
+			"[QRIS] Buka link berikut, lalu scan QRIS-nya pakai aplikasi bank/e-wallet kamu:");
+		/*
+		 * Catatan: chat SA-MP/open.mp memotong pesan di 144 karakter.
+		 * Kalau URL provider kamu lebih panjang, tampilkan lewat dialog
+		 * atau kirim ke Discord pemain, jangan lewat chat.
+		 */
+		SendClientMessage(playerid, COLOR_KUNING, qr_url);
+	}
+	else
+	{
+		SendClientMessage(playerid, COLOR_KUNING,
+			"[QRIS] Link QR belum tersedia, ketik /cekdonasi sebentar lagi atau hubungi admin.");
+	}
+
+	format(pesan, sizeof pesan,
+		"[QRIS] QR berlaku %d menit. Sesudah membayar, VIP aktif otomatis. Cek status: /cekdonasi",
+		DONASI_EXPIRY_SECONDS / 60);
+	SendClientMessage(playerid, COLOR_INFO, pesan);
+	return 1;
+}
+
+/*
+ * Pembayaran terkonfirmasi. INI momen memberi hadiah donasi - jangan
+ * pernah memberi VIP hanya karena invoice dibuat atau pemain mengaku
+ * sudah membayar.
+ */
+public OnQRISPaid(invoiceid, playerid, amount, const order_id[], const reference[])
+{
+	#pragma unused order_id, reference
+
+	/*
+	 * Anti notifikasi ganda: total donasi hanya ditambah kalau mapping
+	 * invoice ini masih ada. Status VIP sendiri aman di-set berulang.
+	 */
+	new bool:mappingAda = (invoiceid > 0 && invoiceid < MAX_DONASI_INVOICE
+		&& g_InvoicePemain[invoiceid] != -1);
+
+	LupakanInvoice(invoiceid);
+
+	if (!IsPlayerConnected(playerid))
+	{
+		/*
+		 * Pemain sudah offline. Di server asli, simpan hak VIP-nya ke
+		 * database berdasarkan reference/akun supaya tetap diterima
+		 * saat dia login lagi.
+		 */
+		printf("[donasi-qris] Donasi Rp%d terkonfirmasi tapi pemain %d sudah offline (invoice %d).",
+			amount, playerid, invoiceid);
+		return 1;
+	}
+
+	g_PemainVIP[playerid] = true;
+	if (mappingAda)
+	{
+		g_TotalDonasi[playerid] += amount;
+	}
+
+	new pesan[192], rupiah[24], rupiahTotal[24];
+	FormatRupiah(amount, rupiah);
+	FormatRupiah(g_TotalDonasi[playerid], rupiahTotal);
+
+	format(pesan, sizeof pesan,
+		"[QRIS] Pembayaran Rp%s diterima. Terima kasih sudah berdonasi!", rupiah);
+	SendClientMessage(playerid, COLOR_SUKSES, pesan);
+
+	format(pesan, sizeof pesan,
+		"[QRIS] Status VIP kamu sekarang AKTIF. Total donasi kamu: Rp%s.", rupiahTotal);
+	SendClientMessage(playerid, COLOR_SUKSES, pesan);
+	return 1;
+}
+
+/* Invoice kedaluwarsa tanpa dibayar. */
+public OnQRIExpired(invoiceid, playerid, const order_id[])
+{
+	#pragma unused order_id
+
+	LupakanInvoice(invoiceid);
+
+	if (IsPlayerConnected(playerid))
+	{
+		SendClientMessage(playerid, COLOR_KUNING,
+			"[QRIS] Invoice donasimu kedaluwarsa dan QR-nya tidak bisa dibayar lagi.");
+		SendClientMessage(playerid, COLOR_INFO,
+			"[QRIS] Ketik /donasi [nominal] kalau mau membuat invoice baru.");
+	}
+	return 1;
+}
+
+/* Pembuatan/pembayaran invoice gagal. */
+public OnQRISFailed(invoiceid, playerid, const order_id[], const reason[])
+{
+	#pragma unused order_id
+
+	printf("[donasi-qris] Invoice %d gagal: %s", invoiceid, reason);
+	LupakanInvoice(invoiceid);
+
+	if (IsPlayerConnected(playerid))
+	{
+		new pesan[192];
+		format(pesan, sizeof pesan, "[QRIS] Donasi gagal diproses: %s", reason);
+		SendClientMessage(playerid, COLOR_ERROR, pesan);
+		SendClientMessage(playerid, COLOR_INFO,
+			"[QRIS] Silakan coba lagi dengan /donasi [nominal], atau hubungi admin kalau terus gagal.");
+	}
+	return 1;
+}
+
+/*
+ * Semua perubahan status lewat sini, termasuk yang juga memicu
+ * OnQRISPaid / OnQRIExpired. Contoh ini hanya mencatatnya ke log;
+ * pemberian VIP tetap hanya di OnQRISPaid supaya tidak dobel.
+ */
+public OnQRISStatusChange(invoiceid, playerid, old_status, new_status, const order_id[])
+{
+	new statusLama[32], statusBaru[32];
+	NamaStatus(old_status, statusLama);
+	NamaStatus(new_status, statusBaru);
+	printf("[donasi-qris] Invoice %d (order %s, pemain %d): %s -> %s",
+		invoiceid, order_id, playerid, statusLama, statusBaru);
+	return 1;
+}

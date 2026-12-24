@@ -1,0 +1,28 @@
+{
+  "status_code": "201",
+  "status_message": "QRIS transaction is created",
+  "transaction_id": "0d8178e1-c6c7-4ab4-81a6-893be9d924ab",
+  "order_id": "QRIS-TEST-0001",
+  "merchant_id": "M099098",
+  "gross_amount": "10000.00",
+  "currency": "IDR",
+  "payment_type": "qris",
+  "transaction_time": "2026-12-24 13:50:00",
+  "transaction_status": "pending",
+  "fraud_status": "accept",
+  "acquirer": "gopay",
+  "expiry_time": "2026-12-24 14:05:00",
+  "actions": [
+    {
+      "name": "generate-qr-code",
+      "method": "GET",
+      "url": "https://api.sandbox.midtrans.com/v2/qris/0d8178e1-c6c7-4ab4-81a6-893be9d924ab/qr-code"
+    },
+    {
+      "name": "generate-qr-code-v2",
+      "method": "GET",
+      "url": "https://api.sandbox.midtrans.com/v4/qris/A120250718094848HaVD2xS9VKID/qr-code"
+    }
+  ],
+  "qr_string": "00020101021226620014COM.GO-JEK.WWW011993600914349052630340210G4905263030303UKE51440014ID.CO.QRIS.WWW0215AID0607336128660303UKE5204341453033605802ID5904Test6007BANDUNG6105402845409789000.0062475036c032f87c-f773-4619-aefa-675e1f06f9210703A016304A623"
+}

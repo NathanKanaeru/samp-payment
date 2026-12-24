@@ -1,0 +1,31 @@
+{
+  "event": "payment.capture",
+  "business_id": "5f27a14a9bf05c73dd040bc8",
+  "created": "2026-12-24T06:52:31.000Z",
+  "data": {
+    "payment_id": "py-66666666-7777-4888-8999-aaaaaaaaaaaa",
+    "business_id": "5f27a14a9bf05c73dd040bc8",
+    "reference_id": "samp-qris-test-0001",
+    "payment_request_id": "pr-11111111-2222-4333-8444-555555555555",
+    "type": "PAY",
+    "country": "ID",
+    "currency": "IDR",
+    "request_amount": 10000,
+    "capture_method": "AUTOMATIC",
+    "channel_code": "QRIS",
+    "status": "SUCCEEDED",
+    "captures": [
+      {
+        "capture_id": "cptr-66666666-7777-4888-8999-aaaaaaaaaaaa",
+        "capture_timestamp": "2026-12-24T06:52:31.000Z",
+        "capture_amount": 10000
+      }
+    ],
+    "payment_details": {},
+    "metadata": {
+      "order_id": "samp-qris-test-0001"
+    },
+    "created": "2026-12-24T06:50:00Z",
+    "updated": "2026-12-24T06:52:31.000Z"
+  }
+}
