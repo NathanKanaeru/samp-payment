@@ -1,35 +1,48 @@
-# Provider Research — QRIS (Midtrans & Xendit)
+# Provider Research — samp-payment
 
-Riset docs resmi per 2026-12-24 untuk plugin samp-qris. Sumber utama:
-docs.midtrans.com, docs.xendit.co, archive.developers.xendit.co (legacy),
-midtrans.com/pricing. Field yang tidak terverifikasi dari docs resmi ditandai
-**BELUM-TERVERIFIKASI**. Angka pricing yang hanya dari sumber sekunder
-ditandai sebagai sekunder.
+Research from official docs as of 2026-12-24 for the samp-payment
+plugin (originally samp-qris). Primary sources: docs.midtrans.com,
+docs.xendit.co, archive.developers.xendit.co (legacy),
+midtrans.com/pricing, developer.paypal.com, docs.stripe.com,
+nowpayments.io. Fields not verified from official docs are marked
+**UNVERIFIED**. Pricing figures that come only from secondary sources
+are marked as secondary. Live-proof status per feature is tracked in
+[API-COVERAGE.md](API-COVERAGE.md), not here.
 
-## Ringkasan keputusan
+## Decision summary
 
-| Provider | Jalur yang dipakai plugin | Alasan singkat |
+| Provider | Path used by the plugin | Short reason |
 |---|---|---|
-| Midtrans | Core API `POST /v2/charge`, `payment_type=qris` | Jalur QRIS Core API yang didokumentasikan Midtrans saat ini (di luar SNAP BI). |
-| Xendit | **Payments API v3** `POST /v3/payment_requests`, `type=PAY`, `channel_code=QRIS` | Xendit secara eksplisit menyuruh migrasi dari direct per-channel (`/qr_codes`) dan Payment API v2 (`POST /payment_requests` + `payment_method`) ke v3. Lihat §2.1. |
+| Midtrans | Core API `POST /v2/charge` (+ Snap hosted for all-methods) | The documented Core API path today (outside SNAP BI); QRIS via `payment_type=qris`, VA/e-wallet/retail/PayLater/card-token via their Core API payment types, Snap `enabled_payments` where Core API does not offer a method (e.g. DANA, some VA banks). |
+| Xendit | **Payments API v3** `POST /v3/payment_requests` | Xendit explicitly directs migration from direct per-channel (`/qr_codes`) and Payment API v2 (`POST /payment_requests` + `payment_method`) to v3. See §2.1. |
+| PayPal | Orders v2 (`/v2/checkout/orders`) | Balance/card/Pay Later/Venmo (US) through one approve link; plugin auto-captures after buyer approval. |
+| Stripe | Checkout hosted (`/v1/checkout/sessions`) | Every method active on the Stripe account (cards, Apple/Google Pay, Link, local methods by country) behind one hosted page; card numbers never touch the plugin. |
+| NOWPayments | `POST /v1/payment` (crypto) | Fiat-priced payment paid in crypto; the ticker (BTC, ETH, USDT, 100+ tickers) is the channel. |
 
-Catatan penting soal nama-nama lama yang sering muncul di tutorial:
+Legacy names that still appear in tutorials — do not mix them in:
 
 - Xendit `payment_method: {type: "QRIS"}`, `actions.qr_checkout_string`,
-  status `PENDING`, webhook `payment_request.succeeded` /
-  `payment_request.expired` adalah bentuk **Payment API v2 / tutorial lama**,
-  bukan bentuk v3 saat ini. Di v3: `channel_code`, `actions[]`
+  status `PENDING`, webhooks `payment_request.succeeded` /
+  `payment_request.expired` are **Payment API v2 / old tutorial**
+  shapes, not current v3. In v3: `channel_code`, `actions[]`
   (`PRESENT_TO_CUSTOMER`/`QR_STRING`), status `REQUIRES_ACTION`,
-  webhook `payment.capture` / `payment.failure` / `payment_request.expiry`.
+  webhooks `payment.capture` / `payment.failure` /
+  `payment_request.expiry`.
 - Xendit `POST /qr_codes` (`reference_id`/`external_id`, `type=DYNAMIC`,
-  `qr_string`, webhook `qr.payment`) adalah **direct per-channel legacy**.
-- Midtrans juga punya jalur SNAP BI (`/{version}/qr/qr-mpm-generate`,
-  OAuth B2B, `partnerReferenceNo`, `qrContent`) — di luar scope plugin ini;
-  jangan campur field SNAP ke Core API.
+  `qr_string`, webhook `qr.payment`) is **direct per-channel legacy**
+  (§2.6, comparison only).
+- Midtrans also has a SNAP BI path (`/{version}/qr/qr-mpm-generate`,
+  OAuth B2B, `partnerReferenceNo`, `qrContent`) — out of scope for this
+  plugin; do not mix SNAP fields into Core API.
+
+Amounts are **minor units** in the generic `PAY_` API: IDR/JPY/KRW
+whole, USD/EUR cents (`1050` = $10.50). Channels must be activated on
+the merchant account; an inactive channel returns a clear gateway
+error, never a fake success.
 
 ---
 
-## 1. Midtrans Core API QRIS
+## 1. Midtrans Core API
 
 ### 1.1 Base URL & auth
 
@@ -38,308 +51,181 @@ Catatan penting soal nama-nama lama yang sering muncul di tutorial:
 | Sandbox | `https://api.sandbox.midtrans.com` |
 | Production | `https://api.midtrans.com` |
 
-- Core API production butuh request aktivasi; sandbox aktif default.
-- Auth: HTTP Basic, username = Server Key, password kosong.
+- Core API production requires an activation request; sandbox is
+  active by default. Snap hosted uses `https://app.sandbox.midtrans.com`
+  / `https://app.midtrans.com`.
+- Auth: HTTP Basic, username = Server Key, empty password.
   `Authorization: Basic base64("<server_key>:")`
-  Contoh docs: server key `SB-Mid-server-abc123cde456` →
-  `Basic U0ItTWlkLXNlcnZlci1hYmMxMjNjZGU0NTY6`.
-- Header: `Content-Type: application/json`, `Accept: application/json`.
-- Server Key sandbox dan production berbeda; jangan tertukar.
+- Headers: `Content-Type: application/json`, `Accept: application/json`.
+- Sandbox and production Server Keys differ; do not mix them up.
 
-### 1.2 Charge QRIS
+### 1.2 Charge (QRIS example)
 
-`POST {base}/v2/charge`
+`POST {base}/v2/charge` with `payment_type=qris`,
+`transaction_details {order_id, gross_amount}`, optional
+`item_details[]` (if sent, sum of `price × quantity` must equal
+`gross_amount`), optional `customer_details`, optional
+`qris: {acquirer: "gopay" | "airpay shopee"}` (default `gopay`; note
+the space in `airpay shopee`), optional `custom_expiry`,
+`custom_field1..3`, `metadata` (echoed back in notifications/status).
 
-Request minimum (bentuk persis dari docs QRIS):
-
-```json
-{
-  "payment_type": "qris",
-  "transaction_details": {
-    "order_id": "order03",
-    "gross_amount": 275000
-  },
-  "item_details": [
-    { "id": "id1", "price": 275000, "quantity": 1, "name": "Bluedio H+ Turbine Headphone with Bluetooth 4.1 -" }
-  ],
-  "customer_details": {
-    "first_name": "Budi",
-    "last_name": "Utomo",
-    "email": "budi.utomo@midtrans.com",
-    "phone": "081223323423"
-  },
-  "qris": { "acquirer": "gopay" }
-}
-```
-
-| Field | Wajib | Keterangan |
-|---|---|---|
-| `payment_type` | ya | `"qris"` |
-| `transaction_details.order_id` | ya | Unik per merchant; maks 50 char; alfanumerik + `- _ ~ .` (aturan umum Midtrans). Tidak bisa dipakai ulang selama `pending`/`settlement`; bisa dipakai lagi setelah cancel/expire. |
-| `transaction_details.gross_amount` | ya | **Integer** IDR di request (tanpa desimal). |
-| `item_details[]` | tidak | Jika dikirim, jumlah `price × quantity` harus sama dengan `gross_amount`. |
-| `customer_details` | tidak | — |
-| `qris.acquirer` | tidak | `"gopay"` (default) atau `"airpay shopee"` (ShopeePay; perhatikan spasi, bukan underscore). Objek `qris` sendiri opsional. |
-| `custom_expiry` | tidak | Lihat §1.3. |
-| `custom_field1..3`, `metadata` | tidak | Ikut dikembalikan di notifikasi/status. |
-
-Acquirer yang terintegrasi untuk QRIS: GoPay dan AirPay Shopee (ShopeePay).
-QR yang dihasilkan bisa dibayar dari aplikasi QRIS-compatible mana pun
-(issuer bebas), bukan hanya aplikasi acquirer.
-
-Response sukses (contoh docs; `status_code` string `"201"`, status `pending`):
-
-```json
-{
-  "status_code": "201",
-  "status_message": "QRIS transaction is created",
-  "transaction_id": "0d8178e1-c6c7-4ab4-81a6-893be9d924ab",
-  "order_id": "order03",
-  "merchant_id": "M099098",
-  "gross_amount": "275000.00",
-  "currency": "IDR",
-  "payment_type": "qris",
-  "transaction_time": "2020-09-29 11:46:13",
-  "transaction_status": "pending",
-  "fraud_status": "accept",
-  "acquirer": "gopay",
-  "actions": [
-    {
-      "name": "generate-qr-code",
-      "method": "GET",
-      "url": "https://api.midtrans.com/v2/qris/0d8178e1-c6c7-4ab4-81a6-893be9d924ab/qr-code"
-    },
-    {
-      "name": "generate-qr-code-v2",
-      "method": "GET",
-      "url": "https://api.midtrans.com/v4/qris/A120250718094848HaVD2xS9VKID/qr-code"
-    }
-  ]
-}
-```
-
-Hal-hal yang harus diperhatikan parser plugin:
-
-- `gross_amount` di **response/webhook adalah string** berformat
-  `"275000.00"` (dua desimal), sedangkan di request integer. Jangan
-  bandingkan sebagai float; parse string-nya apa adanya untuk signature.
-- `actions[].name = "generate-qr-code"` → URL gambar QR PNG tanpa border.
-  `generate-qr-code-v2` → PNG dengan border format ASPI. URL mengikuti
-  environment (sandbox/production) dan memuat `transaction_id` (v2) —
-  ambil dari response, jangan konstruksi sendiri.
-- `qr_string`: halaman QRIS Core API di atas **tidak** mencantumkan
-  `qr_string` di contoh response, tetapi halaman GoPay QRIS POS resmi
-  menunjukkan field `qr_string` di response charge dan menyuruh
-  mengonversinya sendiri jadi gambar QR bila perlu. Kesimpulan aman:
-  `qr_string` **mungkin ada**; parser harus menerima ada/tidaknya, dan
-  jalur utama menampilkan QR adalah `actions generate-qr-code` (URL gambar)
-  atau `qr_string` bila tersedia. Fixture `midtrans_charge_ok.json`
-  menyertakan keduanya.
-- `expiry_time`: Midtrans menyatakan bertahap mengirim `expiry_time` di
-  response charge & status; merchant harus siap menerima/mengabaikannya.
-  Format persis untuk QRIS: **BELUM-TERVERIFIKASI** (fixture memakai format
-  `"YYYY-MM-DD HH:MM:SS"` GMT+7 mengikuti `transaction_time`).
-- Kode error yang mungkin: 400, 401, 402, 406, 410 (docs QRIS).
-  Body error umumnya `status_code` + `status_message` yang sama bentuknya.
+- `order_id`: unique per merchant, max 50 chars, alphanumeric +
+  `- _ ~ .`; cannot be reused while `pending`/`settlement`, reusable
+  after cancel/expire.
+- `gross_amount` is an **integer** IDR in the request, but a **string**
+  `"275000.00"` (two decimals) in responses/webhooks. Never compare as
+  float; parse the string as-is for signature verification.
+- QRIS acquirers: GoPay and AirPay Shopee (ShopeePay). The generated QR
+  can be paid from any QRIS-compatible app (any issuer), not only the
+  acquirer's app.
+- Success response: `status_code` string `"201"`, `transaction_status`
+  `pending`, `actions[]` with `generate-qr-code` (QR PNG URL, no
+  border) and `generate-qr-code-v2` (PNG with ASPI-format border). Take
+  URLs from the response (they follow the environment and carry the
+  `transaction_id`); do not construct them.
+- `qr_string`: the QRIS Core API page does not list it in the example
+  response, but the official GoPay QRIS POS page shows a `qr_string`
+  field in the charge response. Safe conclusion: it **may be present**;
+  the parser must accept either, with `actions generate-qr-code` (image
+  URL) or `qr_string` (render it yourself) as display paths. Live
+  sandbox proof on 24 Dec 2026: the real response contained both
+  `qr_string` (245 chars) and both QR actions (see API-COVERAGE.md).
+- `expiry_time`: Midtrans is gradually adding it to charge & status
+  responses; merchants must be ready to accept/ignore it. Exact QRIS
+  format was **UNVERIFIED** from docs (fixtures use
+  `"YYYY-MM-DD HH:MM:SS"` GMT+7 following `transaction_time`); the live
+  sandbox response on 24 Dec 2026 did contain `expiry_time`.
+- Possible error codes: 400, 401, 402, 406, 410. Error bodies generally
+  carry the same `status_code` + `status_message` shape.
+- Other Core API payment types used by the plugin (VA banks, Mandiri
+  Bill/echannel `bill_key`+`biller_code`, GoPay/ShopeePay deeplink/
+  redirect actions, retail `payment_code`, Akulaku/Kredivo, card via
+  frontend `token_id` with 3DS redirect) follow the same
+  charge/status/cancel/refund/webhook shape; per-bank/per-method
+  activation on the merchant account applies (MERCHANT-ACTIVATION in
+  the coverage ledger). OVO/DANA are limited on Core API — the main
+  path is Snap/BI-SNAP.
 
 ### 1.3 Custom expiry
 
-```json
-"custom_expiry": {
-  "order_time": "2016-12-07 11:54:12 +0700",
-  "expiry_duration": 60,
-  "unit": "minute"
-}
-```
+`custom_expiry: {order_time, expiry_duration, unit}` with
+`unit: second|minute|hour|day` (default `minute`); `order_time` is
+ISO-8601-ish GMT+7, or expiry counts from transaction time.
 
-- `order_time`: ISO-8601-ish GMT+7; bila kosong, expiry dihitung dari
-  transaction time.
-- `expiry_duration`: durasi valid; `unit`: `second|minute|hour|day`
-  (default `minute`).
-- Default expiry QRIS/GoPay: **15 menit**. Docs GoPay menyebut rentang
-  min 20 detik, maks 7 hari; docs charge menyebut maks QRIS acquirer
-  AirPay/ShopeePay **5 hari**, GoPay **7 hari**. Request yang melebihi
-  maks ditolak.
-- Peringatan docs: jangan set expiry < 15 menit — scheduler expiry
-  Midtrans hanya andal untuk ≥15 menit dan bisa terlambat (batch).
-  Untuk expire real-time <15 menit, panggil API cancel/expire sendiri.
-  Implikasi plugin: countdown lokal boleh lebih pendek, tetapi status
-  otoritatif tetap dari webhook/status; panggil expire API saat timer
-  lokal habis bila ingin QR benar-benar mati.
+- Default QRIS/GoPay expiry: **15 minutes**. GoPay docs give a range of
+  min 20 seconds, max 7 days; charge docs give max QRIS expiry of
+  **5 days** for acquirer AirPay/ShopeePay and **7 days** for GoPay.
+  Requests over the max are rejected.
+- Docs warning: do not set expiry < 15 minutes — Midtrans's expiry
+  scheduler is only reliable for ≥15 minutes and can lag (batch). For
+  real-time expiry under 15 minutes, call the cancel/expire API
+  yourself. Plugin implication: a local countdown may be shorter, but
+  the authoritative status stays webhook/status; call the expire API
+  when the local timer ends if the QR must truly die.
 
-### 1.4 Status, cancel, expire
+### 1.4 Status, cancel, expire, refund
 
-Semua memakai auth Basic yang sama; identifier boleh `order_id` atau
-`transaction_id`.
+Same Basic auth; identifier may be `order_id` or `transaction_id`.
 
-| Operasi | Endpoint | Keterangan |
+| Operation | Endpoint | Notes |
 |---|---|---|
-| Get status | `GET /v2/{order_id}/status` | Response bentuknya sama seperti notifikasi (termasuk `signature_key`, `settlement_time` bila sudah settlement, `issuer`, `acquirer`). |
-| Cancel | `POST /v2/{order_id}/cancel` | Hanya sebelum settlement. Untuk QRIS pending, membatalkan transaksi. |
-| Expire | `POST /v2/{order_id}/expire` | Mengubah `pending` → `expire`. Setelah itu `order_id` bisa dipakai ulang. |
+| Get status | `GET /v2/{order_id}/status` | Same shape as the notification (including `signature_key`, `settlement_time` once settled, `issuer`, `acquirer`). Polling fallback. |
+| Cancel | `POST /v2/{order_id}/cancel` | Only before settlement. Cancels a pending QRIS transaction. |
+| Expire | `POST /v2/{order_id}/expire` | `pending` → `expire`; afterwards `order_id` can be reused. |
+| Refund | `POST /v2/{order_id}/refund` | One endpoint for all refund use cases. Legacy `.../refund/online/direct` still works for old merchants. |
 
-Response cancel/expire: objek transaksi yang sama (`status_code`,
-`status_message`, `transaction_id`, `order_id`, `payment_type`,
-`transaction_time`, `transaction_status` = `cancel`/`expire`,
-`gross_amount`, dst). Pesan/status_code persis per kasus
-(mis. cancel transaksi yang sudah expire) **BELUM-TERVERIFIKASI** —
-parser jangan bergantung pada `status_message`, pakai `transaction_status`.
+- Cancel/expire responses are the same transaction object
+  (`transaction_status` = `cancel`/`expire`, etc.). Exact
+  message/status_code per case (e.g. cancelling an already-expired
+  transaction) is **UNVERIFIED** — parsers must rely on
+  `transaction_status`, not `status_message`.
+- Refund: QRIS supports the refund API (with credit_card, gopay,
+  shopeepay, dana, ovo, kredivo, akulaku per the current Refund
+  Transactions page). Requirement: status `settlement`; while
+  pending/capture/authorize use cancel instead.
+  - Body (all optional): `{refund_key, amount, reason}`.
+  - `refund_key`: merchant refund ID; reuse the same key to retry the
+    same refund (max 7 days after the first attempt), a new key for a
+    new refund. Without it Midtrans generates one and every call is a
+    new request (double-refund risk).
+  - `amount`: Long; empty = full refund. Partial refund yields
+    `partial_refund`. Docs note ShopeePay (and OVO) do not currently
+    support partial refund — for QRIS acquirer `airpay shopee` treat
+    partial as **UNVERIFIED**/at risk of rejection.
+  - `reason`: max 255 chars; mandatory for BNI cards, optional for QRIS.
+  - Response carries `transaction_status` `refund`/`partial_refund`,
+    `refund_amount` (string), `refund_key`, `gross_amount` (string).
+  - Max QRIS refund window (Refund Transactions page): acquirer
+    ShopeePay — issuer ShopeePay (on-us) 365 days, other issuers
+    (off-us) 7 days; acquirer GoPay — on-us 45 days, off-us 7 days.
+    The older Refund API page gives different AirPay figures
+    (24 hours / operating hours 06:00–23:30 GMT+7). **Docs conflict
+    recorded** — use the conservative figure and verify against the
+    dashboard/account before promising refunds to players.
+  - Refund may require feature activation on the account (ask Midtrans
+    support). GoPay Static QRIS (not this plugin's path) can only
+    refund via `transaction_id` since Jan 2024.
 
-### 1.5 Refund — QRIS mendukung
+### 1.5 Webhook (HTTP notification) & statuses
 
-Ya, QRIS termasuk metode yang mendukung refund API (bersama credit_card,
-gopay, shopeepay, dana, ovo, kredivo, akulaku menurut halaman Refund
-Transactions terbaru). Syarat: status `settlement`; bila masih
-pending/capture/authorize pakai cancel.
-
-Endpoint utama sekarang (docs: "merchant can now just use 1 refund
-endpoint `/refund` for all refund usecases"):
-
-`POST {base}/v2/{order_id OR transaction_id}/refund`
-
-Endpoint lama yang masih jalan untuk merchant lama:
-`POST {base}/v2/{order_id OR transaction_id}/refund/online/direct`
-(direct refund — kirim langsung ke provider, status update segera).
-
-Body (semua opsional):
-
-```json
-{ "refund_key": "order1-ref1", "amount": 10000, "reason": "Item out of stock" }
-```
-
-- `refund_key`: ID refund dari merchant; pakai yang sama untuk retry
-  refund yang sama (maks 7 hari setelah percobaan pertama), kunci baru
-  untuk refund baru. Tanpa `refund_key`, Midtrans membuatkan dan setiap
-  panggilan dianggap request baru (risiko double refund).
-- `amount`: Long; kosong = refund penuh. Partial refund menghasilkan
-  `partial_refund`. Catatan docs: ShopeePay (dan OVO) tidak mendukung
-  partial refund saat ini — untuk QRIS acquirer `airpay shopee`,
-  perlakukan partial sebagai **BELUM-TERVERIFIKASI**/berisiko ditolak.
-- `reason`: maks 255 char; wajib untuk kartu BNI, opsional untuk QRIS.
-- Response memuat `transaction_status` = `refund` atau `partial_refund`,
-  `refund_amount` (string), `refund_key`, `gross_amount` (string).
-- Jendela refund maksimum QRIS (halaman Refund Transactions):
-  - acquirer ShopeePay, issuer ShopeePay (on-us): 365 hari;
-    issuer lain (off-us): 7 hari.
-  - acquirer GoPay, issuer GoPay (on-us): 45 hari; off-us: 7 hari.
-  - Halaman Refund API lama menyebut angka berbeda untuk AirPay
-    (24 jam / jam operasional 06:00–23:30 GMT+7). Angka yang dipakai
-    plugin sebaiknya yang konservatif; verifikasi ke dashboard/akun
-    sebelum menjanjikan refund ke pemain. **Konflik docs dicatat.**
-- Refund bisa butuh aktivasi fitur di akun (minta ke support Midtrans).
-- GoPay Static QRIS (bukan jalur plugin ini) hanya bisa refund via
-  `transaction_id` sejak Jan 2024.
-
-### 1.6 Webhook (HTTP notification)
-
-- Dikirim POST JSON ke Payment Notification URL yang diset di dashboard
-  (MAP), setiap `transaction_status` berubah. Endpoint harus HTTPS,
-  balas cepat (timeout Midtrans 30 detik; rekomendasi <5 detik).
-- Idempotent: notifikasi yang sama bisa terkirim dua kali; urutan bisa
-  terbalik (settlement sebelum pending). Jangan biarkan `pending` yang
-  datang belakangan menimpa `settlement`. Bila ragu, konfirmasi via
-  GET status.
-- Verifikasi signature (wajib sebelum percaya isi):
+- POST JSON to the Payment Notification URL set in the dashboard (MAP)
+  on every `transaction_status` change. Endpoint must be HTTPS and
+  answer fast (Midtrans timeout 30 s; <5 s recommended).
+- Idempotent: the same notification can arrive twice; order can be
+  reversed (settlement before pending). Never let a late `pending`
+  overwrite `settlement`. When in doubt, confirm via GET status.
+- Signature verification (mandatory before trusting the body):
 
 ```
 signature_key = SHA512(order_id + status_code + gross_amount + server_key)
 ```
 
-  Konkatenasi string apa adanya — `gross_amount` persis seperti di payload
-  (mis. `"10000.00"`), hasil hex lowercase. Bandingkan constant-time.
-- Sukses pembayaran = tiga-tiganya: `status_code == "200"`,
+  Concatenate the strings as-is — `gross_amount` exactly as in the
+  payload (e.g. `"10000.00"`) — lowercase hex output, constant-time
+  comparison.
+- Payment success is all three: `status_code == "200"`,
   `fraud_status == "accept"`, `transaction_status` `settlement`
-  (atau `capture` untuk kartu).
+  (or `capture` for cards).
+- QRIS webhook fields: `transaction_status`, `status_code` (string;
+  `201` pending created, `200` settlement, `202` expire in docs
+  examples), `status_message` (`"midtrans payment notification"`),
+  `signature_key`, `order_id`, `transaction_id`, `merchant_id`,
+  `gross_amount` (string), `currency` (`"IDR"`, the only one
+  supported), `payment_type` (`"qris"`), `transaction_time`
+  (`"YYYY-MM-DD HH:MM:SS"` GMT+7), `settlement_time` (when settled),
+  `fraud_status`, `acquirer`, `issuer` (payer app provider),
+  `transaction_type` (`on-us`/`off-us`), and for acquirer airpay
+  shopee only: `shopeepay_reference_number`, `reference_id`.
+- `transaction_status` lifecycle: `pending` → `settlement` / `expire` /
+  `cancel` / `deny`; `settlement` → `refund` / `partial_refund` /
+  `chargeback` / `partial_chargeback`. For the plugin: `settlement` =
+  paid, grant the item/balance; `expire`/`cancel`/`deny` = dead.
 
-Contoh notifikasi settlement QRIS (docs):
+### 1.6 Amount limits, MDR, settlement (caveats)
 
-```json
-{
-  "transaction_type": "on-us",
-  "transaction_time": "2020-09-29 11:27:33",
-  "transaction_status": "settlement",
-  "transaction_id": "9f07920a-6145-4d1e-9fc2-66e6fd6bc6fc",
-  "status_message": "midtrans payment notification",
-  "status_code": "200",
-  "signature_key": "155b03b5...",
-  "settlement_time": "2020-09-29 11:30:44",
-  "payment_type": "qris",
-  "order_id": "order03",
-  "merchant_id": "M099098",
-  "issuer": "gopay",
-  "gross_amount": "275000.00",
-  "fraud_status": "accept",
-  "currency": "IDR",
-  "acquirer": "gopay",
-  "shopeepay_reference_number": "144854469038383602",
-  "reference_id": "QR-ZbbffKucJPEksDmXMFChZa"
-}
-```
+- Midtrans-specific QRIS amount limits (min/max IDR) were not found on
+  the official QRIS Core API page: **UNVERIFIED**. The QRIS network
+  generally caps at Rp10,000,000 per transaction (see Xendit §2.5);
+  the plugin validates its invoice range and treats provider rejection
+  as a normal error. A practical donation minimum is a product
+  decision, not a verified Midtrans limit.
+- MDR/fee: Midtrans's official pricing page lists QRIS at
+  **0.7%/transaction** (gaming/digital-product rates may differ; VAT
+  wording differs between the EN/ID pages — the EN version states QRIS
+  is among those already including VAT). Since 1 Oct 2026 the BI MDR
+  for regular merchants is 0% up to Rp100,000 and 0.7% above it
+  according to secondary sources; the indexed Midtrans pricing page
+  still shows 0.7% flat. **Do not hardcode a 0% assumption** — the
+  final fee follows the merchant contract/account.
+- Settlement/payout: no QRIS settlement SLA schedule was found in the
+  indexed official API/pricing docs: **UNVERIFIED** from official
+  sources. Secondary sources say funds can be withdrawn after ~3
+  business days. The plugin does not need this (merchant-side only).
 
-Field webhook QRIS:
+### 1.7 Fixture signature vectors
 
-| Field | Keterangan |
-|---|---|
-| `transaction_status` | Lihat §1.7. |
-| `status_code` | String. `201` pending dibuat, `200` settlement, `202` expire (contoh docs). |
-| `status_message` | `"midtrans payment notification"` di notifikasi. |
-| `signature_key` | SHA512 di atas. |
-| `order_id`, `transaction_id`, `merchant_id` | — |
-| `gross_amount` | String `"275000.00"`. |
-| `currency` | `"IDR"` (satu-satunya yang didukung). |
-| `payment_type` | `"qris"`. |
-| `transaction_time` | `"YYYY-MM-DD HH:MM:SS"` GMT+7. |
-| `settlement_time` | Ada saat settlement. |
-| `fraud_status` | `"accept"` untuk QRIS contoh docs. |
-| `acquirer` | Sama seperti request (`gopay` / `airpay shopee`). |
-| `issuer` | Provider aplikasi pembayar (mis. `gopay`). |
-| `transaction_type` | `on-us` / `off-us`. |
-| `shopeepay_reference_number`, `reference_id` | Hanya acquirer airpay shopee. |
-
-### 1.7 Nilai `transaction_status`
-
-Siklus umum Midtrans: `pending` → `settlement` / `expire` / `cancel` /
-`deny`; `settlement` → `refund` / `partial_refund` / `chargeback` /
-`partial_chargeback`. Untuk QRIS docs mencantumkan `pending`,
-`settlement`, `expire`, `deny` sebagai nilai utama, ditambah
-`cancel`, `refund`, `partial_refund` lewat operasi di §1.4–1.5.
-
-| Status | Arti untuk plugin |
-|---|---|
-| `pending` | QR dibuat, menunggu dibayar. |
-| `settlement` | **Lunas.** Beri item/saldo. |
-| `expire` | Kedaluwarsa, tidak bisa dibayar lagi. |
-| `cancel` | Dibatalkan (merchant/Midtrans) sebelum settlement. |
-| `deny` | Ditolak provider/FDS. |
-| `refund` / `partial_refund` | Dana dikembalikan penuh/sebagian setelah settlement. |
-
-### 1.8 Batas amount, MDR, settlement
-
-- Batas amount QRIS khusus Midtrans (min/maks IDR) tidak ditemukan di
-  halaman QRIS Core API resmi: **BELUM-TERVERIFIKASI**. Batas jaringan
-  QRIS umumnya maks Rp10.000.000 per transaksi (terlihat di docs Xendit
-  §2.6); plugin sebaiknya memvalidasi `1 .. 10.000.000` dan menangani
-  penolakan provider sebagai error biasa. Minimum praktis donasi
-  (mis. Rp1.000) adalah keputusan produk, bukan batas Midtrans yang
-  terverifikasi.
-- MDR/biaya: halaman pricing resmi Midtrans mencantumkan QRIS
-  **0,7%/transaksi** (tarif gaming/produk digital bisa berbeda;
-  keterangan PPN di halaman EN/ID tidak seragam — versi EN menyatakan
-  QRIS termasuk yang sudah termasuk PPN). Sejak 1 Okt 2026 MDR BI untuk
-  merchant reguler 0% s.d. Rp100.000 dan 0,7% di atasnya menurut sumber
-  sekunder; halaman pricing Midtrans yang terindeks masih menampilkan
-  0,7% flat. **Jangan hardcode asumsi 0%** — biaya final mengikuti
-  kontrak/akun merchant.
-- Settlement/payout: jadwal SLA settlement QRIS tidak tercantum di docs
-  API/pricing resmi yang terindeks: **BELUM-TERVERIFIKASI** dari sumber
-  resmi. Sumber sekunder menyebut saldo bisa ditarik setelah ±3 hari
-  kerja. Plugin tidak perlu tahu ini (hanya urusan merchant), catat saja
-  di README pengguna nanti dengan label belum terverifikasi.
-
-### 1.9 Fixture & signature test
-
-Fixture memakai `order_id=QRIS-TEST-0001`, `gross_amount="10000.00"`,
-server key test `SB-Mid-server-testkey`:
+Fixtures use `order_id=QRIS-TEST-0001`, `gross_amount="10000.00"`,
+test server key `SB-Mid-server-testkey`:
 
 - settlement (`status_code=200`):
   `SHA512("QRIS-TEST-000120010000.00SB-Mid-server-testkey")`
@@ -348,376 +234,376 @@ server key test `SB-Mid-server-testkey`:
   `SHA512("QRIS-TEST-000120210000.00SB-Mid-server-testkey")`
   = `7bb79b03b8cca5faad8dcc196a691b05dcbc66d50aecc844ee25cbca8e89679d03e30800ff5e075ae1f532c08d6777290a1cc9f9b12f9dad5a9d076824763686`
 
-Dihitung dengan Python `hashlib.sha512`. Test verifikasi signature plugin
-harus lolos untuk kedua fixture webhook + status settlement, dan gagal
-bila satu digit amount diubah.
+Computed with Python `hashlib.sha512`. The plugin's signature tests
+must pass for both webhook fixtures + settlement status, and fail when
+one amount digit is changed.
 
 ---
 
-## 2. Xendit
+## 2. Xendit Payments API v3
 
-### 2.1 Tiga generasi API — rekomendasi: Payments API v3
+### 2.1 Three API generations — decision: v3
 
-| Generasi | Endpoint QRIS | Bentuk khas | Status menurut Xendit |
+| Generation | QRIS endpoint | Characteristic shape | Status per Xendit |
 |---|---|---|---|
-| Direct per-channel (legacy) | `POST /qr_codes` | `external_id`/`reference_id`, `type=DYNAMIC`, `qr_string`, webhook `qr.payment` | Legacy; panduan migrasi resmi ke v3. |
-| Payment API v2 | `POST /payment_requests` (tanpa `/v3`) | wajib `payment_method` inline (`type`, `reusability`, sub-objek channel), `amount`, webhook `payment.succeeded`/`payment.failed`/`payment_method.expired` | Legacy; panduan migrasi resmi ke v3. Tutorial `qr_checkout_string` + `payment_request.succeeded` berasal dari era ini. |
-| **Payments API v3 (dipilih)** | `POST /v3/payment_requests` | `type=PAY`, `channel_code=QRIS`, `request_amount`, `actions[]`, webhook `payment.capture` dll. | Jalur aktif yang direkomendasikan; channel/fitur baru hanya di sini. |
+| Direct per-channel (legacy) | `POST /qr_codes` | `external_id`/`reference_id`, `type=DYNAMIC`, `qr_string`, webhook `qr.payment` | Legacy; official migration guide to v3. |
+| Payment API v2 | `POST /payment_requests` (no `/v3`) | mandatory inline `payment_method` (`type`, `reusability`, channel sub-object), `amount`, webhooks `payment.succeeded`/`payment.failed`/`payment_method.expired` | Legacy; official migration guide to v3. `qr_checkout_string` + `payment_request.succeeded` tutorials come from this era. |
+| **Payments API v3 (chosen)** | `POST /v3/payment_requests` | `type=PAY`, `channel_code=QRIS`, `request_amount`, `actions[]`, webhook `payment.capture` etc. | The active recommended path; new channels/features land only here. |
 
-Alasan memilih v3 untuk plugin baru:
+Reasons: Xendit's two official migration guides (direct→v3, v2→v3)
+state v3 is the unified architecture opening the newest
+channels/features, legacy limited to old channels — building on
+legacy means a forced migration later (secondary sources also mention
+a legacy API maintenance fee — **secondary, UNVERIFIED**); uniform
+shape (one endpoint, `channel_code` + `channel_properties`, standard
+actions); official cancel/simulate endpoints and QR-supporting refund
+in v3; no v2 `payment_method.expired`-after-success webhook trap.
 
-1. Dua panduan migrasi resmi Xendit (direct→v3 dan v2→v3) menyatakan v3
-   adalah arsitektur terpadu dan membuka channel/fitur terbaru; legacy
-   dibatasi channel lama. Membangun di atas legacy berarti migrasi paksa
-   nanti (dan sumber sekunder menyebut biaya maintenance API legacy —
-   **sekunder, BELUM-TERVERIFIKASI** dari docs resmi yang dibaca).
-2. Bentuknya seragam: satu endpoint, `channel_code` + `channel_properties`,
-   action terstandar `PRESENT_TO_CUSTOMER`/`REDIRECT_CUSTOMER`.
-3. Ada endpoint cancel dan simulate test-mode resmi di v3
-   (§2.4), serta refund v3 yang eksplisit mendukung QR (§2.5).
-4. Webhook v3 tidak punya jebakan `payment_method.expired` sesudah
-   pembayaran sukses seperti v2.
+Consequence: repo Xendit fixtures follow v3. The file name stays
+`xendit_webhook_succeeded.json`, but the event inside is
+`payment.capture` with `data.status=SUCCEEDED` — that is "succeeded"
+in v3.
 
-Konsekuensi: fixture Xendit di repo mengikuti v3. Nama file tetap
-`xendit_webhook_succeeded.json` sesuai tugas, tetapi isi event-nya
-`payment.capture` dengan `data.status=SUCCEEDED` — itulah "succeeded"
-di v3.
+### 2.2 Auth & headers
 
-### 2.2 Auth & header v3
-
-- Base URL tunggal: `https://api.xendit.co` — test vs live dibedakan
-  oleh API key (secret key test berawalan `xnd_development_...`,
-  live `xnd_public_...`/secret live dari dashboard), bukan host.
-  **BELUM-TERVERIFIKASI**: awalan persis secret key live tidak dibaca
-  dari docs resmi dalam riset ini; jangan validasi awalan key di plugin.
-- Auth: HTTP Basic, username = secret API key, password kosong:
+- Single base URL `https://api.xendit.co` — test vs live is decided by
+  the API key (test secret keys start `xnd_development_...`), not the
+  host. **UNVERIFIED**: the exact live secret-key prefix was not read
+  from official docs in this research; do not validate key prefixes in
+  the plugin.
+- Auth: HTTP Basic, username = secret API key, empty password:
   `Authorization: Basic base64("<secret_key>:")`.
-- Header wajib v3: `api-version: 2024-11-11`.
-- Header opsional: `for-user-id` (xenPlatform sub-account),
-  `with-split-rule`. Di luar scope plugin.
-- Idempotency: header `X-IDEMPOTENCY-KEY` dikenal di ekosistem Xendit
-  (SDK lama); keberlakuan/persisnya di v3 payment_requests
-  **BELUM-TERVERIFIKASI** dari halaman v3 yang dibaca. Plugin sebaiknya
-  mengandalkan `reference_id` unik + GET status sebelum retry create,
-  dan boleh mengirim idempotency key bila terverifikasi saat uji sandbox.
+- Required v3 header: `api-version: 2024-11-11`.
+- Optional headers: `for-user-id` (xenPlatform sub-account),
+  `with-split-rule`. Out of plugin scope.
+- Idempotency: the `X-IDEMPOTENCY-KEY` header exists in the Xendit
+  ecosystem (older SDKs); its applicability/exact form on v3
+  payment_requests is **UNVERIFIED** from the v3 pages read. The plugin
+  relies on a unique `reference_id` + GET status before retrying a
+  create, and may send an idempotency key once verified in sandbox.
 
-### 2.3 Create QRIS (v3)
+### 2.3 Create, status, cancel, simulate
 
-`POST https://api.xendit.co/v3/payment_requests`
-Header: `api-version: 2024-11-11`, Basic auth, JSON.
+`POST https://api.xendit.co/v3/payment_requests` — QRIS body pattern:
+`{reference_id, type:"PAY", country:"ID", currency:"IDR",
+request_amount, capture_method:"AUTOMATIC", channel_code:"QRIS",
+channel_properties:{expires_at}, description?, metadata?}`. The same
+endpoint serves the other channels the plugin uses (VA banks,
+e-wallets, retail, card token, PayLater, direct debit, hosted
+invoice) with their own `channel_code`/`channel_properties`.
 
-Request (pola resmi migrasi QR Codes → v3, ditambah `channel_properties`
-expiry mengikuti pola channel QR di referensi create):
+- `reference_id`: merchant ID, 1–255 chars; must be unique for CARDS,
+  treat as unique per transaction for QRIS (plugin reconciliation key).
+- `type`: `PAY` = one payment (dynamic single-pay QR).
+  `REUSABLE_PAYMENT_CODE` = static multi-pay QR (out of scope).
+- `request_amount`: number (not string); IDR effectively without
+  decimals — send an integer.
+- `capture_method`: `AUTOMATIC` (default); `MANUAL` is card-only.
+- `channel_properties.expires_at`: ISO-8601 UTC (`...Z`). The QRIS
+  channel supports setting expiry; `expires_at` + `qr_string_type`
+  examples appear for the PromptPay QR channel in the same create
+  reference. Whether `qr_string_type: "DYNAMIC"` is required/allowed
+  for QRIS: **UNVERIFIED** — do not send it until verified in sandbox;
+  `type=PAY` already states single-pay.
+- `metadata`: max 50 keys, key ≤40 chars, primitive value ≤500 chars.
+- Response: payment request object with `payment_request_id` (`pr-`
+  prefix, 39 chars — store as provider ref; `reference_id` is the
+  plugin's own ID), `status: "REQUIRES_ACTION"`, and `actions[]`. The
+  QR to display is the action with `type=PRESENT_TO_CUSTOMER` and
+  `descriptor=QR_STRING`; its `value` is the EMVCo qr_string to render
+  yourself. Other known descriptors: `PAYMENT_CODE`,
+  `VIRTUAL_ACCOUNT_NUMBER`, `WEB_URL`, `DEEPLINK_URL`, etc. Find by
+  descriptor, never by index `[0]`.
+- In test mode the qr_string may be an unscannable placeholder (noted
+  for the old QR path; for v3 **UNVERIFIED** — assume the same and test
+  payments via simulate).
+- No top-level `qr_string`/`expires_at` in v3; expiry lives in
+  `channel_properties.expires_at` (request echo / effective value). If
+  `expires_at` is not sent, the effective value returned is
+  **UNVERIFIED** — the plugin always sends it explicitly so the
+  countdown is certain.
 
-```json
-{
-  "reference_id": "samp-qris-test-0001",
-  "type": "PAY",
-  "country": "ID",
-  "currency": "IDR",
-  "request_amount": 10000,
-  "capture_method": "AUTOMATIC",
-  "channel_code": "QRIS",
-  "channel_properties": {
-    "expires_at": "2026-12-24T07:05:00Z"
-  },
-  "description": "Donasi QRIS",
-  "metadata": { "order_id": "samp-qris-test-0001" }
-}
-```
-
-| Field | Keterangan |
-|---|---|
-| `reference_id` | ID dari merchant, 1–255 char. Untuk CARDS wajib unik; untuk QRIS perlakukan unik per transaksi (kunci rekonsiliasi plugin). |
-| `type` | `PAY` = satu pembayaran (QR dinamis sekali bayar). `REUSABLE_PAYMENT_CODE` = QR statis multi-bayar (di luar scope). |
-| `country` / `currency` | `ID` / `IDR` untuk QRIS. |
-| `request_amount` | Number (bukan string). IDR tanpa desimal praktisnya; kirim integer. |
-| `capture_method` | `AUTOMATIC` (default). `MANUAL` hanya relevan kartu. |
-| `channel_code` | `QRIS`. |
-| `channel_properties.expires_at` | ISO-8601 UTC (`...Z`). Channel QRIS mendukung set expiry; contoh `expires_at` + `qr_string_type` terlihat di contoh channel QR PromptPay pada referensi create yang sama. Apakah `qr_string_type: "DYNAMIC"` wajib/boleh untuk QRIS: **BELUM-TERVERIFIKASI** — jangan kirim sampai terverifikasi di sandbox; `type=PAY` sudah menyatakan sekali bayar. |
-| `description`, `metadata` | Opsional. Metadata maks 50 key, key ≤40 char, value primitif ≤500 char. |
-
-Response (pola objek payment request v3; contoh QR resmi memakai
-PromptPay dengan bentuk action yang sama):
-
-```json
-{
-  "business_id": "5f27a14a9bf05c73dd040bc8",
-  "reference_id": "samp-qris-test-0001",
-  "payment_request_id": "pr-11111111-2222-4333-8444-555555555555",
-  "type": "PAY",
-  "country": "ID",
-  "currency": "IDR",
-  "request_amount": 10000,
-  "capture_method": "AUTOMATIC",
-  "channel_code": "QRIS",
-  "channel_properties": { "expires_at": "2026-12-24T07:05:00Z" },
-  "actions": [
-    {
-      "type": "PRESENT_TO_CUSTOMER",
-      "descriptor": "QR_STRING",
-      "value": "000201010212..."
-    }
-  ],
-  "status": "REQUIRES_ACTION",
-  "description": "Donasi QRIS",
-  "metadata": { "order_id": "samp-qris-test-0001" },
-  "created": "2026-12-24T06:50:00Z",
-  "updated": "2026-12-24T06:50:00Z"
-}
-```
-
-- QR untuk ditampilkan = `actions[]` dengan `type=PRESENT_TO_CUSTOMER`
-  dan `descriptor=QR_STRING`; `value` adalah qr_string EMVCo yang
-  dirender sendiri jadi gambar QR. Descriptor lain yang dikenal:
-  `PAYMENT_CODE`, `VIRTUAL_ACCOUNT_NUMBER`, `WEB_URL`, `DEEPLINK_URL`,
-  dll. Parser cari berdasarkan descriptor, bukan indeks `[0]`.
-- `payment_request_id` berawalan `pr-` (39 char). Simpan ini sebagai
-  provider ref; `reference_id` adalah ID plugin sendiri.
-- Di test mode, qr_string bisa berupa placeholder tidak bisa dipindai
-  (tercatat untuk jalur QR lama; untuk v3 **BELUM-TERVERIFIKASI** —
-  asumsikan sama, uji pembayaran test lewat simulate §2.4).
-- Tidak ada field `qr_string`/`expires_at` top-level di v3; expiry ada
-  di `channel_properties.expires_at` (echo request / nilai efektif).
-  Bila `expires_at` tidak dikirim, nilai efektif yang dikembalikan
-  **BELUM-TERVERIFIKASI** — plugin selalu kirim `expires_at` eksplisit
-  agar countdown pasti.
-
-### 2.4 Status, cancel, simulate (v3)
-
-| Operasi | Endpoint | Keterangan |
+| Operation | Endpoint | Notes |
 |---|---|---|
-| Get status | `GET /v3/payment_requests/{payment_request_id}` | Mengembalikan objek payment request yang sama; setelah sukses memuat `latest_payment_id` (`py-...`). |
-| Cancel | `POST /v3/payment_requests/{payment_request_id}/cancel` | Membatalkan request yang masih `REQUIRES_ACTION`; status jadi `CANCELED`, QR tidak bisa dibayar lagi. |
-| Simulate (test) | `POST /v3/payment_requests/{payment_request_id}/simulate` | Test-only; mensimulasikan pembayaran selesai. Body persis **BELUM-TERVERIFIKASI** (halaman referensi terindeks tanpa contoh body yang terbaca); verifikasi saat uji sandbox. |
+| Get status | `GET /v3/payment_requests/{payment_request_id}` | Same payment request object; after success carries `latest_payment_id` (`py-...`). Polling fallback. |
+| Cancel | `POST /v3/payment_requests/{payment_request_id}/cancel` | Cancels a request still `REQUIRES_ACTION`; status becomes `CANCELED`, QR can no longer be paid. |
+| Simulate (test) | `POST /v3/payment_requests/{payment_request_id}/simulate` | Test-only; simulates a completed payment. Exact body **UNVERIFIED** (indexed reference page without a readable body example); verify in sandbox. |
 
-Status payment request v3 (alur PAY butuh aksi):
+Payment request statuses (PAY flow needing action): `REQUIRES_ACTION`
+(QR shown, awaiting payment), `SUCCEEDED` (paid — store `payment_id`
+from webhook/`latest_payment_id`; webhook `payment.capture`),
+`FAILED` (check `failure_code`; not all channels send failure
+notifications; webhook `payment.failure`), `CANCELED` (cancelled via
+cancel API), `EXPIRED` (past expiry; webhook `payment_request.expiry`),
+`PENDING` (partner has not responded, no-action flow; wait for
+webhook), `ACCEPTING_PAYMENTS` (`REUSABLE_PAYMENT_CODE` only),
+`AUTHORIZED` (manual-capture cards only; webhook
+`payment.authorization`).
 
-| Status | Arti | Webhook |
-|---|---|---|
-| `REQUIRES_ACTION` | QR ditampilkan, menunggu dibayar. | — |
-| `SUCCEEDED` | **Lunas.** Simpan `payment_id` dari webhook/`latest_payment_id`. | `payment.capture` |
-| `FAILED` | Gagal; cek `failure_code`. Tidak semua channel mengirim notifikasi gagal. | `payment.failure` |
-| `CANCELED` | Dibatalkan merchant via cancel API. | — (tabel lifecycle Pay) |
-| `EXPIRED` | Kedaluwarsa melewati expiry. | `payment_request.expiry` (daftar webhook Payments API) |
-| `PENDING` | Partner belum merespons (alur tanpa aksi); tunggu webhook. | — |
-| `ACCEPTING_PAYMENTS` | Khusus `REUSABLE_PAYMENT_CODE`. | — |
-| `AUTHORIZED` | Khusus kartu capture manual. | `payment.authorization` |
+### 2.4 Webhook & refund
 
-### 2.5 Webhook v3 + verifikasi
+- Webhook URL is set in the Xendit dashboard (Settings → Webhooks),
+  per test/live mode. Relevant Payments API events: `payment.capture`
+  (success collected), `payment.failure`, `payment.authorization`,
+  `payment.expiry` (authorization expired), `payment_request.expiry`
+  (payment request expired), `refund.succeeded`, `refund.failed`.
+- Verification: the `x-callback-token` header carries the account's
+  webhook verification token (from the dashboard); compare
+  constant-time against the configured token. **There is no body
+  HMAC/signature** — the static per-account/mode token is the only
+  proof of origin, so the endpoint must be HTTPS and the token must
+  not leak. Test and live tokens differ; store per mode.
+- Answer 200 immediately; process idempotently (key: `payment_id` +
+  event/status). Webhooks can fail to arrive — polling GET status is
+  the officially recommended fallback.
+- `payment.capture` payload envelope: `{event, business_id, created,
+  data:{payment_id, business_id, reference_id, payment_request_id,
+  type, country, currency, request_amount, capture_method,
+  channel_code, status:"SUCCEEDED", captures:[{capture_id,
+  capture_timestamp, capture_amount}], payment_details, metadata,
+  created, updated}}`.
+  - Reconciliation keys: `data.reference_id` (plugin ID) and/or
+    `data.payment_request_id`. Store `data.payment_id` (`py-...`) —
+    needed for refunds.
+  - `data.status`: `AUTHORIZED|CANCELED|SUCCEEDED|FAILED|EXPIRED|PENDING`.
+  - Verify `data.captures[].capture_amount` equals `request_amount`
+    and the plugin order amount before granting anything.
+  - `data.payment_details` is provider-dependent (e.g. `issuer_name`,
+    `payer_name`, `receipt_id`, `fund_source`); exact QRIS fields
+    **UNVERIFIED** — do not depend on them.
+  - `data.failure_code` appears on `payment.failure` (e.g.
+    `INSUFFICIENT_BALANCE`, `PAYMENT_REQUEST_EXPIRED`,
+    `USER_DECLINED_PAYMENT`, ...).
+  - Exact `payment_request.expiry` payload shape is **UNVERIFIED**
+    from the pages read; assume the envelope `{event, business_id,
+    created, data:{payment_request_id, reference_id, status:"EXPIRED",
+    ...}}` with a parser tolerant of extra fields. Never make the
+    expiry webhook the only expiry signal — local timer + GET status
+    are primary.
+- Refund: `POST https://api.xendit.co/v3/refunds` (header
+  `api-version: 2024-11-11` following the v3 pattern; the create-refund
+  page states Basic security), body `{reference_id, payment_id,
+  amount?, reason}`.
+  - Uses **`payment_id`** (`py-...` from the capture webhook /
+    `latest_payment_id`), **not** `payment_request_id`. The endpoint
+    also accepts certain legacy IDs including QR `qrpy_...`.
+  - `reference_id` required, unique per refund. `amount` optional
+    (empty = full; >0; partial depends on channel). `reason` required
+    (string; older docs example `REQUESTED_BY_CUSTOMER`; exact v3 enum
+    **UNVERIFIED**).
+  - Response: refund object `refund_id` (`rfd-<uuid>`), `payment_id`,
+    `status` `PENDING|SUCCEEDED|FAILED`, `amount`, `currency`,
+    `reason`, `created`, `failure_code` on failure. If `PENDING`, wait
+    for `refund.succeeded`/`refund.failed` or GET the refund.
+    `GET /v3/refunds?payment_id=py-...` lists a payment's refunds.
+  - QRIS channel: Refund ✓, Partial Refund ✓, Multiple Partial Refund
+    ✓, refund validity **7 days*** (QRIS channel page; per-issuer
+    details: some issuers do not support partial, e.g. GoPay; some do
+    not support full refund under 24 hours, CIMB — see the Limitations
+    table on Xendit's QRIS page). Refunds return only to the original
+    funding source. The original transaction fee generally does not
+    come back.
+  - The old refund page's `POST /refunds` with `payment_request_id` +
+    `currency` is the pre-v3 shape; the plugin uses `/v3/refunds` +
+    `payment_id`.
 
-- URL webhook diset di dashboard Xendit (Settings → Webhooks), per mode
-  test/live. Event Payments API yang relevan: `payment.capture`
-  (sukses terkumpul), `payment.failure`, `payment.authorization`,
-  `payment.expiry` (otorisasi kedaluwarsa), `payment_request.expiry`
-  (payment request kedaluwarsa), `refund.succeeded`, `refund.failed`.
-- Verifikasi: header `x-callback-token` berisi token verifikasi webhook
-  akun (dari dashboard); bandingkan constant-time dengan token yang
-  dikonfigurasi. **Tidak ada HMAC/signature body** — token statis per
-  akun/mode adalah satu-satunya bukti asal, jadi endpoint harus HTTPS
-  dan token tidak boleh bocor. Token test dan live berbeda; plugin
-  simpan sesuai mode.
-- Balas 200 segera; proses idempotent (kunci: `payment_id` +
-  event/status). Webhook bisa tidak sampai — polling GET status adalah
-  fallback resmi yang disarankan.
+### 2.5 Amount limits, expiry, settlement, MDR (caveats)
 
-Payload `payment.capture` (bentuk persis referensi webhook):
+From the official QRIS channel page (Payments API):
 
-```json
-{
-  "event": "payment.capture",
-  "business_id": "603f1c4172bbe840979fd408",
-  "created": "2026-08-26T07:28:23.731Z",
-  "data": {
-    "payment_id": "py-66269236-7447-450f-b0d8-ed4255b11d8a",
-    "business_id": "603f1c4172bbe840979fd408",
-    "reference_id": "nw-2026-08-26T07:28:23.260Z",
-    "payment_request_id": "pr-c5a38204-58a9-4968-a8ad-68a79b172a66",
-    "type": "PAY",
-    "country": "ID",
-    "currency": "IDR",
-    "request_amount": 1234,
-    "capture_method": "AUTOMATIC",
-    "channel_code": "DANA",
-    "status": "SUCCEEDED",
-    "captures": [
-      {
-        "capture_id": "cptr-66269236-7447-450f-b0d8-ed4255b11d8a",
-        "capture_timestamp": "2026-08-26T07:28:37.200Z",
-        "capture_amount": 1234
-      }
-    ],
-    "payment_details": {},
-    "metadata": { "metametadata": "metametametadata" },
-    "created": "2026-08-26T07:28:23.731Z",
-    "updated": "2026-08-26T07:28:37.032Z"
-  }
-}
-```
-
-- Kunci rekonsiliasi: `data.reference_id` (ID plugin) dan/atau
-  `data.payment_request_id`. Simpan `data.payment_id` (`py-...`) —
-  dibutuhkan untuk refund.
-- `data.status` payment: `AUTHORIZED|CANCELED|SUCCEEDED|FAILED|EXPIRED|PENDING`.
-- `data.captures[].capture_amount` = nominal tertangkap; verifikasi sama
-  dengan `request_amount` dan nominal order plugin sebelum memberi item.
-- `data.payment_details` isinya tergantung provider (mis. `issuer_name`,
-  `payer_name`, `receipt_id`, `fund_source`); untuk QRIS field persisnya
-  **BELUM-TERVERIFIKASI** — jangan bergantung padanya.
-- `data.failure_code` ada di `payment.failure` (mis. `INSUFFICIENT_BALANCE`,
-  `PAYMENT_REQUEST_EXPIRED`, `USER_DECLINED_PAYMENT`, ...).
-- Bentuk payload `payment_request.expiry` persis (field `data`-nya)
-  **BELUM-TERVERIFIKASI** dari halaman yang dibaca; asumsikan amplop
-  `{event, business_id, created, data:{payment_request_id, reference_id,
-  status:"EXPIRED", ...}}` dan parser toleran terhadap field ekstra.
-  Jangan jadikan webhook expiry satu-satunya penanda kedaluwarsa —
-  timer lokal + GET status adalah penanda utama.
-
-### 2.6 Refund Xendit — QRIS mendukung
-
-`POST https://api.xendit.co/v3/refunds` (header `api-version: 2024-11-11`
-mengikuti pola v3; halaman create refund menyebut security Basic).
-
-```json
-{
-  "reference_id": "samp-qris-test-0001-refund-1",
-  "payment_id": "py-11111111-2222-4333-8444-555555555555",
-  "amount": 10000,
-  "reason": "REQUESTED_BY_CUSTOMER"
-}
-```
-
-- Refund memakai **`payment_id`** (`py-...` dari webhook capture /
-  `latest_payment_id`), **bukan** `payment_request_id`. Endpoint ini
-  juga menerima ID legacy tertentu termasuk QR `qrpy_...`.
-- `reference_id` wajib, unik per refund. `amount` opsional (kosong =
-  penuh; >0; partial tergantung channel). `reason` wajib (string;
-  contoh docs lama `REQUESTED_BY_CUSTOMER`; daftar enum persis v3
-  **BELUM-TERVERIFIKASI**).
-- Response: objek refund `refund_id` (`rfd-<uuid>`), `payment_id`,
-  `status` `PENDING|SUCCEEDED|FAILED`, `amount`, `currency`, `reason`,
-  `created`, `failure_code` bila gagal. Bila `PENDING`, tunggu webhook
-  `refund.succeeded`/`refund.failed` atau GET refund.
-  `GET /v3/refunds?payment_id=py-...` mendaftar refund satu payment.
-- Channel QRIS: Refund ✓, Partial Refund ✓, Multiple Partial Refund ✓,
-  refund validity **7 hari*** (halaman channel QRIS; tanda * dan rincian
-  per issuer: sebagian issuer tidak mendukung partial (mis. GoPay),
-  sebagian tidak mendukung refund penuh <24 jam (CIMB) — lihat tabel
-  Limitations di halaman QRIS Xendit). Refund hanya kembali ke sumber
-  dana asal. Biaya transaksi asal umumnya tidak kembali.
-
-Catatan: halaman refund lama menyebut `POST /refunds` dengan
-`payment_request_id` + `currency`. Itu bentuk pra-v3; plugin memakai
-`/v3/refunds` + `payment_id` di atas.
-
-### 2.7 Batas amount, expiry, settlement, MDR (Xendit QRIS v3)
-
-Dari halaman channel QRIS resmi (Payments API):
-
-| Aspek | Nilai |
+| Aspect | Value |
 |---|---|
 | Min amount | Rp1 |
-| Max amount | Rp10.000.000 |
-| Set expiry | ✓ didukung |
-| Payment request expiry | 48 jam (baca sebagai default/maks channel; apakah `expires_at` boleh melebihi 48 jam: **BELUM-TERVERIFIKASI** — plugin set expiry pendek, mis. 5–15 menit, jauh di bawah batas) |
+| Max amount | Rp10,000,000 |
+| Set expiry | ✓ supported |
+| Payment request expiry | 48 hours (read as channel default/max; whether `expires_at` may exceed 48 hours: **UNVERIFIED** — the plugin sets a short expiry, e.g. 5–15 minutes, far below the limit) |
 | Processing time | INSTANT |
-| Settlement | **T+1 hari kerja** (halaman channel; sumber sekunder menyebut tabel metode lain menulis T+2 — konflik dicatat, angka resmi channel yang dipakai) |
-| Refund validity | 7 hari* (per issuer, §2.6) |
+| Settlement | **T+1 business day** (channel page; secondary sources say other method tables write T+2 — conflict recorded, official channel figure used) |
+| Refund validity | 7 days* (per issuer, §2.4) |
 | Fund flow | Aggregator |
 
-MDR/biaya: halaman pricing Xendit tidak terbaca langsung dalam riset ini.
-Sumber sekunder konsisten menyebut QRIS **0,7% termasuk PPN** untuk
-transaksi >Rp100.000 (MDR BI; ≤Rp100.000 0% sejak 1 Okt 2026 untuk
-merchant reguler) **ditambah processing fee tetap Rp4.000/transaksi**
-sejak 1 Okt 2026. Seluruh angka biaya Xendit di paragraf ini
-**BELUM-TERVERIFIKASI dari sumber resmi** — verifikasi ke halaman
-pricing/dashboard akun sebelum menghitung margin donasi kecil
-(Rp4.000 tetap sangat terasa di donasi Rp10.000 bila benar).
+MDR/fee: Xendit's pricing page was not read directly in this research.
+Secondary sources consistently state QRIS **0.7% including VAT** for
+transactions >Rp100,000 (BI MDR; ≤Rp100,000 0% since 1 Oct 2026 for
+regular merchants) **plus a fixed processing fee of
+Rp4,000/transaction** since 1 Oct 2026. Every Xendit fee figure in
+this paragraph is **UNVERIFIED from official sources** — verify
+against the pricing page/account dashboard before computing margins
+on small donations (a fixed Rp4,000 is very noticeable on a Rp10,000
+donation if true).
 
-### 2.8 Jalur legacy `/qr_codes` (untuk perbandingan saja)
+### 2.6 Legacy `/qr_codes` path (comparison only)
 
-Bentuk persis dari archive.developers.xendit.co (QR Codes V1) dan
-panduan migrasi (versi `api-version: 2022-07-31` di help center):
-
-- Create: `POST https://api.xendit.co/qr_codes`, Basic secret key.
-  Body versi baru: `{reference_id, type:"DYNAMIC", currency:"IDR",
-  channel_code:"ID_DANA"|..., amount, callback_url, expires_at?}`.
-  Body versi V1 lama: `{external_id, type:"DYNAMIC", callback_url,
-  amount, metadata}` (`external_id` unik, `callback_url` wajib).
-  `amount` min Rp1.500, maks Rp10.000.000 (V1) — beda dengan min Rp1
-  di v3. `STATIC` = QR multi-bayar nominal bebas.
-- Response: `{id:"qr_...", external_id, amount, qr_string,
-  callback_url, type:"DYNAMIC", status:"ACTIVE"|"INACTIVE", created,
-  updated, metadata}`. Test mode `qr_string` bisa
-  `"some-random-qr-string"`.
-- Get: `GET /qr_codes/{external_id}` (V1; perhatikan: external_id,
-  bukan qr id). Payments: `GET /qr_codes/payments?external_id=...`
-  → array `{id:"qrpy_...", amount, status:"COMPLETED", qr_code:{...},
-  payment_detail:{receipt_id, source}}`.
-- Simulate test: V1 `POST /qr_codes/{external_id}/payments/simulate`
-  (body `amount` opsional); help center versi baru menyebut
-  `POST https://api.xendit.co/id/payments/simulate` dengan QR code ID —
-  dua bentuk berbeda antar versi, contoh lain kenapa legacy dihindari.
-- Webhook: POST ke `callback_url`, header `x-callback-token`, payload
-  `{event:"qr.payment", id:"qrpy_...", amount, created,
-  qr_code:{id, external_id, qr_string, type, metadata},
-  status:"COMPLETED", payment_detail:{receipt_id, source}}`.
-  Balas 200 segera. Tidak ada webhook expiry di jalur ini.
-- Tidak ada endpoint cancel QR di V1 yang terdokumentasi di halaman
-  tersebut: **BELUM-TERVERIFIKASI** ada/tidaknya.
+From archive.developers.xendit.co (QR Codes V1) and the migration
+guide (`api-version: 2022-07-31` in the help center): create
+`POST https://api.xendit.co/qr_codes` (Basic secret key; newer body
+`{reference_id, type:"DYNAMIC", currency:"IDR", channel_code, amount,
+callback_url, expires_at?}`, old V1 body `{external_id, type:"DYNAMIC",
+callback_url, amount, metadata}`; `amount` min Rp1,500 / max
+Rp10,000,000 in V1 vs min Rp1 in v3; `STATIC` = multi-pay free-amount
+QR). Response `{id:"qr_...", external_id, amount, qr_string,
+callback_url, type, status:"ACTIVE"|"INACTIVE", created, updated,
+metadata}`; test-mode `qr_string` can be `"some-random-qr-string"`.
+Get `GET /qr_codes/{external_id}` (external_id, not the QR id);
+payments `GET /qr_codes/payments?external_id=...` (`qrpy_...`,
+`COMPLETED`). Simulate differs by version (V1
+`POST /qr_codes/{external_id}/payments/simulate` vs help-center
+`POST https://api.xendit.co/id/payments/simulate`) — another reason
+legacy is avoided. Webhook POST to `callback_url` with
+`x-callback-token`, event `qr.payment`, status `COMPLETED`; no expiry
+webhook on this path; no documented V1 QR cancel endpoint (existence
+**UNVERIFIED**).
 
 ---
 
-## 3. Implikasi implementasi plugin (ringkas)
+## 3. PayPal Orders v2
 
-1. Abstraksi provider dengan operasi: create (→ qr_string/URL gambar +
-   expiry + provider ref), get status, cancel/expire, refund, parse +
-   verifikasi webhook. Status internal plugin petakan dari:
-   Midtrans `pending/settlement/expire/cancel/deny/refund/partial_refund`;
-   Xendit v3 `REQUIRES_ACTION/SUCCEEDED/EXPIRED/CANCELED/FAILED`.
-2. Nominal: Midtrans request integer, response string `"10000.00"`;
-   Xendit number. Simpan nominal order sebagai integer IDR dan cocokkan
-   persis sebelum memberi reward. Validasi rentang plugin
-   `1..10.000.000` (atau minimum produk yang lebih tinggi).
-3. Expiry: selalu set eksplisit (Midtrans `custom_expiry` ≥15 menit
-   agar scheduler andal, atau lebih pendek + panggil expire API sendiri;
-   Xendit `channel_properties.expires_at`). Countdown UI dari expiry
-   yang sama.
-4. Webhook adalah sumber kebenaran utama, polling status fallback.
-   Idempotent + tahan urutan terbalik di kedua provider.
-5. Verifikasi: Midtrans SHA512 signature; Xendit `x-callback-token`
-   constant-time. Tolak webhook yang gagal verifikasi tanpa mengubah
-   state.
-6. Simpan provider ref lengkap: Midtrans `order_id` + `transaction_id`;
-   Xendit `reference_id` + `payment_request_id` + `payment_id`
-   (setelah capture, untuk refund).
-7. Yang masih harus diverifikasi saat uji sandbox nyata (punya key):
-   `qr_string` Midtrans selalu ada atau tidak; `expiry_time` Midtrans;
-   `channel_properties` QRIS Xendit (`qr_string_type` perlu/tidak,
-   echo `expires_at`); body simulate v3; payload `payment_request.expiry`;
-   enum `reason` refund v3; idempotency header v3; biaya final kedua
-   provider di akun merchant.
+- Base URLs: sandbox `https://api-m.sandbox.paypal.com`, production
+  `https://api-m.paypal.com`. Sandbox and Live apps/credentials are
+  separate (developer.paypal.com → Apps & Credentials).
+- Auth: OAuth2 client credentials — `POST /v1/oauth2/token` with HTTP
+  Basic `client_id:client_secret` — then `Authorization: Bearer
+  <access_token>` on API calls. The plugin caches the token.
+- Create: `POST /v2/checkout/orders` → order with an approve link the
+  player opens (PayPal balance, cards, Pay Later, Venmo (US)).
+  Status/poll: `GET /v2/checkout/orders/{id}`; when the order reaches
+  APPROVED the plugin auto-captures
+  (`POST /v2/checkout/orders/{id}/capture`). Cancel is local (an
+  unapproved order simply lapses). Refund:
+  `POST /v2/payments/captures/{capture_id}/refund`.
+- Webhook verification: postback to
+  `POST /v1/notifications/verify-webhook-signature` with the raw body
+  and the webhook ID from the app's webhook subscription — the raw
+  body must be forwarded unmodified.
+- Currencies: PayPal-supported (USD, EUR, ...); amounts in minor units
+  in the plugin API.
+- Live proof (24 Dec 2026, sandbox): OAuth + create USD 1.00 order
+  from Pawn, approve link issued, 5 s polling detected APPROVED →
+  auto-capture, `OnPaymentPaid` exactly once, refund COMPLETED
+  (capture REFUNDED, order COMPLETED), cross-checked against the
+  PayPal API. Public webhook is mock-proven only; live detection went
+  through polling (see API-COVERAGE.md).
+- Pricing/settlement: not covered by this research — **UNVERIFIED**
+  here; check the merchant's PayPal fee schedule and payout terms
+  before quoting margins. Fees depend on account/country/method.
 
-## 4. Fixture
+## 4. Stripe Checkout (hosted)
 
-Di `tests/fixtures/`:
+- Base URL: `https://api.stripe.com`. Test vs live is decided by the
+  secret key (`sk_test_...` / `sk_live_...` from dashboard.stripe.com
+  → Developers → API keys).
+- Auth: `Authorization: Bearer <secret_key>`.
+- Create: `POST /v1/checkout/sessions` → hosted checkout URL covering
+  every method active on the account (cards, Apple/Google Pay, Link,
+  local methods by country; optionally restricted via
+  `stripe_payment_method_types`). Success/cancel return URLs are
+  static pages the merchant hosts. Status/poll:
+  `GET /v1/checkout/sessions/{id}` (session complete/paid,
+  payment_intent succeeded = paid). Cancel: expire the session.
+  Refund: `POST /v1/refunds` against the payment_intent/charge.
+- Webhook verification: `Stripe-Signature` header, HMAC-SHA256 over
+  the raw body with the endpoint signing secret (`whsec_...`), 300 s
+  timestamp tolerance (replay protection). Proven in host tests
+  (vector + replay + bad-signature 401); public webhook not yet
+  live-tested.
+- Currencies: Stripe-supported; amounts in minor units in the plugin
+  API.
+- Live proof (24 Dec 2026, sandbox): Checkout Session USD 1.00 created
+  from Pawn, checkout URL issued, test card paid, 5 s polling detected
+  paid, `OnPaymentPaid` exactly once, session complete/paid,
+  payment_intent succeeded; plugin refund proven live on retest after
+  fixing FetchStatus to store the capture_id from polling (see
+  API-COVERAGE.md).
+- Pricing/settlement: not covered by this research — **UNVERIFIED**
+  here; Stripe fees and payout schedules vary by country/method and
+  account settings, check the Stripe dashboard.
 
-| File | Isi |
+## 5. NOWPayments (crypto)
+
+- Base URL: `https://api.nowpayments.io`.
+- Auth: `x-api-key` header with the account API key. IPN callbacks are
+  signed with a separate IPN secret.
+- Create: `POST /v1/payment` — fiat-priced payment paid in crypto; the
+  ticker (BTC, ETH, USDT, 100+ tickers) is the plugin channel, and
+  the instruction shown to the player is the crypto pay address/amount.
+  Status/poll: `GET /v1/payment/{id}`. Cancel is local (the payment
+  lapses). Refund is manual via the NOWPayments dashboard — there is
+  no plugin refund call.
+- Webhook (IPN) verification: HMAC-SHA512 over the sorted-JSON body
+  with the IPN secret, compared against the signature header.
+- Status: host-proven only (fixtures + signature vectors);
+  **NOT-LIVE-TESTED** — waiting for an API key (see API-COVERAGE.md).
+  Exact live status strings/expiry behavior beyond the fixtures are
+  **UNVERIFIED** until that test.
+- Pricing/settlement: not covered by this research — **UNVERIFIED**
+  here; NOWPayments fees, minimum amounts per ticker, and payout
+  terms must be checked on the account before quoting margins.
+
+---
+
+## 6. Plugin implementation implications (summary)
+
+1. Provider abstraction with operations: create (→ structured
+   instruction: qr_string/image URL, VA number, payment code,
+   redirect/checkout URL, crypto address + expiry + provider ref),
+   get status, cancel/expire, refund, parse + verify webhook.
+   Internal status mapping includes Midtrans
+   `pending/settlement/expire/cancel/deny/refund/partial_refund`,
+   Xendit v3 `REQUIRES_ACTION/SUCCEEDED/EXPIRED/CANCELED/FAILED`,
+   PayPal order APPROVED → capture, Stripe session complete/paid,
+   NOWPayments finished.
+2. Amounts: minor units in the generic API; Midtrans request integer /
+   response string `"10000.00"`, Xendit number. Store the order amount
+   as an integer and match exactly before granting rewards. Validate
+   the plugin range and treat provider rejection as a normal error.
+3. Expiry: always set explicitly (Midtrans `custom_expiry` ≥15 minutes
+   for a reliable scheduler, or shorter + call the expire API
+   yourself; Xendit `channel_properties.expires_at`). UI countdown
+   from the same expiry.
+4. Webhook is the primary source of truth, status polling the
+   fallback. Idempotent + out-of-order tolerant at every provider;
+   paid fires exactly once per invoice.
+5. Verification: Midtrans SHA512 signature; Xendit `x-callback-token`
+   constant-time; PayPal `verify-webhook-signature` postback with raw
+   body; Stripe `Stripe-Signature` HMAC-SHA256 with 300 s tolerance;
+   NOWPayments IPN HMAC-SHA512 sorted-JSON. Reject webhooks that fail
+   verification without changing state.
+6. Store complete provider refs (Midtrans order/transaction ID,
+   Xendit reference/payment_request/payment ID, PayPal order/capture
+   ID, Stripe session/payment_intent, NOWPayments payment ID).
+7. Still to verify in real sandbox tests (with keys): Xendit QRIS
+   `channel_properties` (`qr_string_type` needed or not, `expires_at`
+   echo), v3 simulate body, `payment_request.expiry` payload, v3
+   refund `reason` enum, v3 idempotency header; NOWPayments live
+   create/IPN; public webhooks for every provider; final fees at both
+   Indonesian providers on a real merchant account. (Midtrans
+   `qr_string` presence and `expiry_time`, and the PayPal/Stripe
+   sandbox flows, were proven live on 24 Dec 2026 — see
+   API-COVERAGE.md.)
+
+## 7. Fixtures
+
+In `tests/fixtures/` (QRIS-scope set; the multi-provider expansion
+added per-method fixtures for VA/e-wallet/retail/card/Snap, Xendit
+channels, PayPal, Stripe, and NOWPayments alongside these):
+
+| File | Contents |
 |---|---|
-| `midtrans_charge_ok.json` | Response charge QRIS `201 pending` + actions + qr_string. |
-| `midtrans_status_settlement.json` | Response GET status settlement (signature valid, §1.9). |
-| `midtrans_webhook_settlement.json` | Notifikasi settlement (signature valid). |
-| `midtrans_webhook_expire.json` | Notifikasi expire `202` (signature valid). |
-| `xendit_create_ok.json` | Response create v3 `REQUIRES_ACTION` + action QR_STRING. |
-| `xendit_status_ok.json` | Response GET payment request `SUCCEEDED` + `latest_payment_id`. |
+| `midtrans_charge_ok.json` | QRIS charge response `201 pending` + actions + qr_string. |
+| `midtrans_status_settlement.json` | GET status settlement response (valid signature, §1.7). |
+| `midtrans_webhook_settlement.json` | Settlement notification (valid signature). |
+| `midtrans_webhook_expire.json` | Expire notification `202` (valid signature). |
+| `xendit_create_ok.json` | Create v3 response `REQUIRES_ACTION` + QR_STRING action. |
+| `xendit_status_ok.json` | GET payment request `SUCCEEDED` + `latest_payment_id`. |
 | `xendit_webhook_succeeded.json` | Webhook `payment.capture`, `data.status=SUCCEEDED`. |
 
-ID/nominal fixture konsisten antar file per provider
-(Midtrans `QRIS-TEST-0001`/Rp10.000; Xendit `samp-qris-test-0001`/Rp10.000)
-agar test alur create→webhook→status bisa dirangkai. qr_string fixture
-adalah contoh format EMVCo dari docs, bukan QR yang bisa dibayar.
+Fixture IDs/amounts are consistent across files per provider
+(Midtrans `QRIS-TEST-0001`/Rp10,000; Xendit
+`samp-qris-test-0001`/Rp10,000) so create→webhook→status flow tests can
+be chained. Fixture qr_strings are EMVCo format examples from the
+docs, not payable QR codes.
 
-## 5. Sumber
+## 8. Sources
 
 Midtrans:
 - https://docs.midtrans.com/reference/qris
@@ -734,7 +620,7 @@ Midtrans:
 - https://docs.midtrans.com/reference/refund-api-1
 - https://docs.midtrans.com/reference/direct-refund-transaction
 - https://docs.midtrans.com/reference/get-transaction-status-1 (Handling HTTP Notification)
-- https://docs.midtrans.com/reference/mpm-api-qris (SNAP, di luar scope)
+- https://docs.midtrans.com/reference/mpm-api-qris (SNAP, out of scope)
 - https://midtrans.com/pricing
 
 Xendit:
@@ -755,3 +641,10 @@ Xendit:
 - https://archive.developers.xendit.co/api-reference/qr-codes/
 - https://help.xendit.co/hc/en-us/articles/11663847733785-How-to-create-QR-Code-with-API-in-test-mode
 - https://help.xendit.co/hc/en-us/articles/11664497664793-How-to-create-QR-Code-with-API-in-live-mode
+
+PayPal / Stripe / NOWPayments:
+- https://developer.paypal.com/docs/api/orders/v2/
+- https://developer.paypal.com/docs/api/webhooks/v1/
+- https://docs.stripe.com/api/checkout/sessions
+- https://docs.stripe.com/webhooks
+- https://nowpayments.io (API docs via account dashboard)

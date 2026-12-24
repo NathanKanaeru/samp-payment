@@ -470,7 +470,7 @@ PLUGIN_EXPORT bool PLUGIN_CALL Load(void** ppData) {
         // Keep the plugin loaded: natives report not-ready via failures,
         // and the owner sees the error instead of a silent unload.
     }
-    LogLine("[payment] samp-payment 0.2.0 loaded | midtrans key " +
+    LogLine("[payment] samp-payment 0.1.0 loaded | midtrans key " +
             std::string(cfg.midtrans_server_key.empty() ? "MISSING" : "set") +
             (cfg.midtrans_production ? " (production)" : " (sandbox)") +
             " | xendit key " +

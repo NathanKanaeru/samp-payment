@@ -1,57 +1,66 @@
 # =====================================================================
-# Contoh konfigurasi plugin samp-qris.
+# Example configuration for the samp-payment plugin (legacy QRIS name).
 #
-# Cara pakai: salin file ini menjadi "qris.cfg" di folder server
-# (sejajar dengan server.cfg / config.json open.mp), lalu isi key
-# milikmu sendiri.
+# How to use: copy this file to "qris.cfg" in the server folder
+# (next to server.cfg / the open.mp config.json), then fill in your
+# own keys. For the full multi-provider configuration (PayPal,
+# Stripe, NOWPayments, hosted checkout), use payment.cfg.example
+# instead; when both payment.cfg and qris.cfg exist, qris.cfg values
+# override payment.cfg. Every key can also be set through an
+# environment variable (QRIS_<KEY> or PAY_<KEY>, upper case), which
+# takes precedence over the file.
 #
-# PERINGATAN: file qris.cfg asli berisi server key / secret key.
-# JANGAN commit qris.cfg ke git, jangan unggah ke repo publik, dan
-# jangan bagikan ke siapa pun. File ini (qris.cfg.example) sengaja
-# kosong dari key asli dan aman masuk repo.
+# WARNING: the real qris.cfg contains server keys and secret keys.
+# NEVER commit it to git, never upload it to a public repository, and
+# never share it with anyone. This example file contains no real
+# keys and is safe to keep in the repo.
 # =====================================================================
 
-# Provider pembayaran aktif: midtrans atau xendit.
+# Default payment provider: midtrans or xendit.
 provider=midtrans
 
 # --- Midtrans ---------------------------------------------------------
-# Server Key dari dashboard Midtrans (Settings > Access Keys).
-# Key sandbox diawali "SB-Mid-server-", key production "Mid-server-".
+# Server Key from the Midtrans dashboard (Settings > Access Keys).
+# Sandbox keys start with "SB-Mid-server-", production keys with
+# "Mid-server-".
 midtrans_server_key=
 
-# 0 = sandbox (uji coba, uang tidak nyata), 1 = production (uang nyata).
+# 0 = sandbox (test mode, no real money), 1 = production (real money).
 midtrans_production=0
 
-# Acquirer QRIS yang diminta ke Midtrans, mis. gopay atau airpay shopee.
+# QRIS acquirer requested from Midtrans, e.g. gopay or airpay shopee.
 midtrans_acquirer=gopay
 
 # --- Xendit -----------------------------------------------------------
-# Secret API Key dari dashboard Xendit (Settings > Developers > API Keys).
+# Secret API Key from the Xendit dashboard
+# (Settings > Developers > API Keys). Test vs live is decided by the
+# key itself, not by the host.
 xendit_secret_key=
 
-# Callback Verification Token dari dashboard Xendit
-# (Settings > Developers > Webhooks), dipakai memverifikasi webhook.
+# Callback Verification Token from the Xendit dashboard
+# (Settings > Developers > Webhooks), used to verify webhooks.
 xendit_callback_token=
 
 # --- Webhook ----------------------------------------------------------
-# Alamat bind server webhook lokal plugin. Biarkan 127.0.0.1 bila
-# reverse proxy (nginx/Caddy) yang meneruskan dari internet; jangan
-# bind 0.0.0.0 tanpa perlindungan tambahan.
+# Bind address of the plugin's local webhook server. Keep 127.0.0.1
+# when a reverse proxy (nginx/Caddy) forwards traffic from the
+# internet; do not bind 0.0.0.0 without additional protection.
 webhook_bind=127.0.0.1
 
-# Port server webhook lokal. Pastikan tidak bentrok dengan port lain
-# dan TIDAK terbuka langsung ke internet bila memakai reverse proxy.
+# Local webhook port. Make sure it does not clash with another port
+# and is NOT exposed directly to the internet when using a proxy.
 webhook_port=7780
 
-# Path webhook yang didaftarkan di dashboard masing-masing provider,
-# mis. https://domainmu.example/qris/midtrans
+# Webhook paths registered in each provider dashboard, e.g.
+# https://pay.example.com/qris/midtrans
 webhook_path_midtrans=/qris/midtrans
 webhook_path_xendit=/qris/xendit
 
-# --- Polling & kedaluwarsa --------------------------------------------
-# Cadangan bila webhook tidak sampai: plugin menanyakan status
-# transaksi ke provider tiap sekian detik.
+# --- Polling & expiry -------------------------------------------------
+# Fallback when a webhook never arrives: the plugin asks the provider
+# for the transaction status every this many seconds.
 poll_interval_seconds=15
 
-# Umur bawaan kode QRIS sebelum kedaluwarsa, dalam detik (900 = 15 menit).
+# Default QRIS code lifetime before it expires, in seconds
+# (900 = 15 minutes).
 default_expiry_seconds=900
